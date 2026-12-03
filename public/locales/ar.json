@@ -23,7 +23,7 @@
     "title": "إنشاء حساب",
     "email": "البريد الإلكتروني",
     "password": "كلمة المرور",
-    "button": "تسجيل",
+    "button": "إنشاء حساب",
     "loading": "جارٍ التحميل",
     "register_prompt": "لديك حساب بالفعل؟",
     "login_link": "تسجيل الدخول",
@@ -91,8 +91,8 @@
     "runStatus": "الحالة",
     "runName": "الاسم",
     "name": "الاسم",
-    "startedAt": "بدأ في",
-    "finishedAt": "انتهى في",
+    "startedAt": "وقت البدء",
+    "finishedAt": "وقت الانتهاء",
     "delete": "حذف",
     "settings": "الإعدادات",
     "search": "ابحث في عمليات التشغيل...",
@@ -248,9 +248,9 @@
       "list_empty": "تم تحديد القائمة. يرجى تحديد الحقول داخل القائمة."
     },
     "errors": {
-      "select_pagination": "يرجى اختيار نوع الترقيم.",
+      "select_pagination": "يرجى تحديد نوع الترقيم.",
       "select_pagination_element": "يرجى تحديد عنصر الترقيم أولًا.",
-      "select_limit": "يرجى اختيار حد أو إدخال حد مخصص.",
+      "select_limit": "يرجى تحديد حد أو إدخال حد مخصص.",
       "invalid_limit": "يرجى إدخال حد صالح.",
       "confirm_text_fields": "يرجى تأكيد جميع حقول النص",
       "unable_create_settings": "تعذّر إنشاء إعدادات القائمة. تأكد من تحديد حقل واحد على الأقل للقائمة.",
@@ -333,7 +333,7 @@
     },
     "messages": {
       "extracting": "جارٍ استخراج البيانات... يرجى الانتظار",
-      "restart_required": "يرجى إعادة تشغيل التفسير بعد تحديث التسجيل",
+      "restart_required": "يرجى إعادة تنفيذ الروبوت بعد تحديث التسجيل",
       "run_finished": "انتهى التشغيل",
       "run_failed": "تعذّر بدء التشغيل"
     },
@@ -382,7 +382,7 @@
         "submit": "إرسال"
       },
       "fields": {
-        "select_sheet": "اختر جدول Google",
+        "select_sheet": "تحديد جدول Google",
         "selected_sheet": "الجدول المحدد: {{name}} (المعرّف: {{id}})"
       },
       "errors": {
@@ -392,7 +392,7 @@
         "remove_error": "حدث خطأ أثناء إزالة تكامل جداول Google: {{message}}"
       },
       "notifications": {
-        "sheet_selected": "تم اختيار جدول Google بنجاح",
+        "sheet_selected": "تم تحديد جدول Google بنجاح",
         "integration_removed": "تمت إزالة تكامل جداول Google بنجاح"
       }
     },
@@ -416,11 +416,11 @@
         "fetch_bases": "جلب قواعد Airtable",
         "fetch_tables": "جلب جداول Airtable",
         "remove_integration": "إزالة التكامل",
-        "submit": "اختيار القاعدة والجدول"
+        "submit": "تحديد القاعدة والجدول"
       },
       "fields": {
-        "select_base": "اختر قاعدة Airtable",
-        "select_table": "اختر جدول Airtable",
+        "select_base": "تحديد قاعدة Airtable",
+        "select_table": "تحديد جدول Airtable",
         "selected_base": "القاعدة المحددة: {{name}}",
         "selected_table": "الجدول المحدد: {{name}}"
       },
@@ -432,8 +432,8 @@
         "remove_error": "حدث خطأ أثناء إزالة تكامل Airtable: {{message}}"
       },
       "notifications": {
-        "base_selected": "تم اختيار قاعدة Airtable بنجاح",
-        "table_selected": "تم اختيار جدول Airtable بنجاح",
+        "base_selected": "تم تحديد قاعدة Airtable بنجاح",
+        "table_selected": "تم تحديد جدول Airtable بنجاح",
         "integration_removed": "تمت إزالة تكامل Airtable بنجاح",
         "auth_success": "تمت المصادقة مع Airtable بنجاح"
       }
@@ -507,7 +507,7 @@
       "in_between": "بين",
       "run_once_every": "التشغيل مرة واحدة كل",
       "start_from_label": "البدء من",
-      "on_day_of_month": "في يوم من الشهر",
+      "on_day_of_month": "في يوم محدد من الشهر",
       "on_day": {
         "st": "",
         "nd": "",
@@ -518,15 +518,15 @@
   },
   "main_page": {
     "notifications": {
-      "interpretation_success": "تم تفسير الروبوت {{name}} بنجاح",
-      "interpretation_failed": "تعذّر تفسير الروبوت {{name}}",
+      "interpretation_success": "تم تنفيذ الروبوت {{name}} بنجاح",
+      "interpretation_failed": "تعذّر تنفيذ الروبوت {{name}}",
       "run_started": "جارٍ تشغيل الروبوت: {{name}}",
       "run_start_failed": "تعذّر تشغيل الروبوت: {{name}}",
       "schedule_success": "تمت جدولة الروبوت {{name}} بنجاح",
       "schedule_failed": "تعذّرت جدولة الروبوت {{name}}",
-      "abort_success": "تم إيقاف تفسير الروبوت {{name}} بنجاح",
-      "abort_failed": "تعذّر إيقاف تفسير الروبوت {{name}}",
-      "abort_initiated": "جارٍ إيقاف تفسير الروبوت {{name}}",
+      "abort_success": "تم إيقاف تنفيذ الروبوت {{name}} بنجاح",
+      "abort_failed": "تعذّر إيقاف تنفيذ الروبوت {{name}}",
+      "abort_initiated": "جارٍ إيقاف تنفيذ الروبوت {{name}}",
       "connection_failed": "تعذّر الاتصال بالمتصفح الخاص بالروبوت {{name}}"
     },
     "menu": {
@@ -538,7 +538,7 @@
   },
   "browser_window": {
     "attribute_modal": {
-      "title": "اختر السمة",
+      "title": "تحديد السمة",
       "notifications": {
         "list_select_success": "تم تحديد القائمة بنجاح. يرجى تحديد بيانات النص المراد استخراجها.",
         "pagination_select_success": "تم تحديد عنصر الترقيم بنجاح."
