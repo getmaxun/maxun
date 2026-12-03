@@ -1,0 +1,669 @@
+{
+  "login": {
+    "title": "مرحبًا بك في Maxun",
+    "email": "البريد الإلكتروني",
+    "password": "كلمة المرور",
+    "button": "تسجيل الدخول",
+    "loading": "جارٍ التحميل",
+    "register_prompt": "ليس لديك حساب؟",
+    "register_link": "إنشاء حساب",
+    "welcome_notification": "مرحبًا بك في Maxun!",
+    "validation": {
+      "required_fields": "البريد الإلكتروني وكلمة المرور مطلوبان",
+      "password_length": "يجب ألا تقل كلمة المرور عن 6 أحرف"
+    },
+    "error": {
+      "user_not_found": "المستخدم غير موجود",
+      "invalid_credentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة",
+      "server_error": "فشل تسجيل الدخول. يرجى المحاولة لاحقًا",
+      "generic": "حدث خطأ. يرجى المحاولة مرة أخرى"
+    }
+  },
+  "register": {
+    "title": "إنشاء حساب",
+    "email": "البريد الإلكتروني",
+    "password": "كلمة المرور",
+    "button": "إنشاء حساب",
+    "loading": "جارٍ التحميل",
+    "register_prompt": "لديك حساب بالفعل؟",
+    "login_link": "تسجيل الدخول",
+    "welcome_notification": "مرحبًا بك في Maxun!",
+    "validation": {
+      "email_required": "البريد الإلكتروني مطلوب",
+      "password_requirements": "يجب ألا تقل كلمة المرور عن 6 أحرف"
+    },
+    "error": {
+      "user_exists": "يوجد مستخدم بهذا البريد الإلكتروني بالفعل",
+      "creation_failed": "تعذّر إنشاء الحساب",
+      "server_error": "حدث خطأ في الخادم",
+      "generic": "فشل التسجيل. يرجى المحاولة مرة أخرى"
+    }
+  },
+  "recordingtable": {
+    "run": "تشغيل",
+    "name": "الاسم",
+    "schedule": "الجدولة",
+    "integrate": "التكامل",
+    "settings": "الإعدادات",
+    "options": "الخيارات",
+    "heading": "روبوتاتي",
+    "new": "إنشاء روبوت",
+    "search_criteria": "جرّب تعديل معايير البحث",
+    "placeholder": {
+      "title": "أنت جاهز للبدء",
+      "body": "ستظهر الروبوتات التي تنشئها هنا. انقر على «إنشاء روبوت» للبدء!",
+      "search": "لا توجد روبوتات تطابق بحثك"
+    },
+    "modal": {
+      "title": "أدخل الرابط",
+      "login_title": "هل يتطلب هذا الموقع تسجيل الدخول؟",
+      "label": "الرابط",
+      "button": "بدء التسجيل"
+    },
+    "warning_modal": {
+      "title": "تم رصد متصفح نشط",
+      "message": "توجد جلسة تسجيل متصفح قيد التشغيل بالفعل. هل تريد التخلص منها وإنشاء تسجيل جديد؟",
+      "discard_and_create": "التخلص من الحالي وإنشاء تسجيل جديد",
+      "cancel": "إلغاء"
+    },
+    "retrain": "إعادة التدريب",
+    "edit": "تعديل",
+    "delete": "حذف",
+    "duplicate": "تكرار",
+    "search": "ابحث في الروبوتات...",
+    "notifications": {
+      "delete_warning": "للروبوت عمليات تشغيل مرتبطة به. احذف عمليات التشغيل أولًا ثم احذف الروبوت",
+      "delete_success": "تم حذف الروبوت بنجاح",
+      "auth_success": "تمت مصادقة الروبوت بنجاح",
+      "browser_limit_warning": "المتصفحات البعيدة مشغولة حاليًا. يرجى الانتظار بضع دقائق ثم المحاولة مرة أخرى"
+    }
+  },
+  "mainmenu": {
+    "recordings": "الروبوتات",
+    "runs": "عمليات التشغيل",
+    "proxy": "البروكسي",
+    "apikey": "مفتاح API",
+    "feedback": "انضم إلى Maxun Cloud",
+    "apidocs": "تحويل موقع ويب إلى واجهة API"
+  },
+  "runstable": {
+    "runs": "كل عمليات التشغيل",
+    "runStatus": "الحالة",
+    "runName": "الاسم",
+    "name": "الاسم",
+    "startedAt": "وقت البدء",
+    "finishedAt": "وقت الانتهاء",
+    "delete": "حذف",
+    "settings": "الإعدادات",
+    "search": "ابحث في عمليات التشغيل...",
+    "sort_tooltip": "انقر للفرز",
+    "placeholder": {
+      "title": "لم يتم العثور على عمليات تشغيل",
+      "body": "ستظهر هنا جميع عمليات تشغيل روبوتاتك. وبمجرد تفعيل روبوت، ستُسجَّل عمليات تشغيله هنا.",
+      "search": "لا توجد عمليات تشغيل تطابق بحثك"
+    },
+    "notifications": {
+      "no_runs": "لم يتم العثور على عمليات تشغيل. يرجى المحاولة مرة أخرى.",
+      "delete_success": "تم حذف عملية التشغيل بنجاح"
+    }
+  },
+  "proxy": {
+    "title": "إعدادات البروكسي",
+    "tab_standard": "بروكسي عادي",
+    "tab_rotation": "تدوير البروكسي تلقائيًا",
+    "server_url": "رابط خادم البروكسي",
+    "server_url_helper": "البروكسي المستخدم لجميع الروبوتات. يُدعم بروكسي HTTP وSOCKS. مثال: http://myproxy.com:3128 أو socks5://myproxy.com:3128. الصيغة المختصرة myproxy.com:3128 تُعامَل كبروكسي HTTP.",
+    "requires_auth": "هل يتطلب مصادقة؟",
+    "username": "اسم المستخدم",
+    "username_hint": "اختياري: أضف {session} في الموضع الذي يتوقع فيه مزوّدك معرّف الجلسة (مثل user-session-{session}) للحصول على عنوان IP ثابت جديد في كل عملية تشغيل.",
+    "password": "كلمة المرور",
+    "add_proxy": "إضافة بروكسي",
+    "test_proxy": "اختبار البروكسي",
+    "remove_proxy": "إزالة البروكسي",
+    "table": {
+      "proxy_url": "رابط البروكسي",
+      "requires_auth": "يتطلب مصادقة"
+    },
+    "coming_soon": "قريبًا: التدوير الأساسي في النسخة مفتوحة المصدر، والتدوير المتقدم في السحابة. إذا كنت لا تريد إدارة البنية التحتية، فانضم إلى قائمة الانتظار السحابية للحصول على وصول مبكر.",
+    "join_waitlist": "الانضمام إلى قائمة انتظار Maxun Cloud",
+    "alert": {
+      "title": "إذا كان البروكسي يتطلب اسم مستخدم وكلمة مرور، فأدخلهما دائمًا بشكل منفصل عن رابط البروكسي.",
+      "right_way": "الطريقة الصحيحة",
+      "wrong_way": "الطريقة الخاطئة",
+      "proxy_url": "رابط البروكسي:",
+      "username": "اسم المستخدم:",
+      "password": "كلمة المرور:"
+    },
+    "notifications": {
+      "config_success": "تم حفظ البروكسي بنجاح",
+      "config_error": "تعذّر حفظ البروكسي. حاول مرة أخرى.",
+      "test_success": "البروكسي يعمل",
+      "test_error": "فشل اختبار البروكسي. حاول مرة أخرى.",
+      "fetch_success": "تم تحميل البروكسي بنجاح",
+      "remove_success": "تمت إزالة البروكسي بنجاح",
+      "remove_error": "تعذّرت إزالة البروكسي. حاول مرة أخرى."
+    },
+    "testing": "جارٍ الاختبار..."
+  },
+  "apikey": {
+    "title": "إدارة مفتاح API الخاص بك",
+    "default_name": "مفتاح Maxun API",
+    "table": {
+      "name": "اسم مفتاح API",
+      "key": "مفتاح API",
+      "actions": "الإجراءات"
+    },
+    "actions": {
+      "copy": "نسخ",
+      "show": "إظهار",
+      "hide": "إخفاء",
+      "delete": "حذف"
+    },
+    "no_key_message": "لم تُنشئ مفتاح API بعد.",
+    "generate_button": "إنشاء مفتاح API",
+    "notifications": {
+      "fetch_error": "تعذّر جلب مفتاح API - {{error}}",
+      "generate_success": "تم إنشاء مفتاح API بنجاح",
+      "generate_error": "تعذّر إنشاء مفتاح API - {{error}}",
+      "delete_success": "تم حذف مفتاح API بنجاح",
+      "delete_error": "تعذّر حذف مفتاح API - {{error}}",
+      "copy_success": "تم نسخ مفتاح API بنجاح",
+      "copy_error": "تعذّر نسخ مفتاح API"
+    }
+  },
+  "action_description": {
+    "text": {
+      "title": "التقاط النص",
+      "description": "مرّر المؤشر فوق النصوص التي تريد استخراجها، ثم انقر لتحديدها"
+    },
+    "screenshot": {
+      "title": "التقاط لقطة شاشة",
+      "description": "التقاط لقطة شاشة لجزء من الصفحة الحالية أو لصفحة كاملة."
+    },
+    "list": {
+      "title": "التقاط قائمة",
+      "description": "مرّر المؤشر فوق القائمة التي تريد استخراجها. بعد تحديدها، يمكنك تمرير المؤشر فوق جميع النصوص داخل القائمة المحددة، ثم انقر لتحديدها."
+    },
+    "default": {
+      "title": "ما البيانات التي تريد استخراجها؟",
+      "description": "يمكن للروبوت تنفيذ إجراء واحد أو عدة إجراءات. اختر من الخيارات المدرجة أدناه."
+    },
+    "list_stages": {
+      "initial": "حدّد القائمة التي تريد استخراجها مع النصوص الموجودة داخلها",
+      "pagination": "حدّد الطريقة التي يمكن للروبوت من خلالها التقاط بقية القائمة",
+      "limit": "اختر عدد العناصر المراد استخراجها",
+      "complete": "اكتمل الالتقاط"
+    },
+    "actions": {
+      "text": "التقاط النص",
+      "list": "التقاط قائمة",
+      "screenshot": "التقاط لقطة شاشة"
+    }
+  },
+  "right_panel": {
+    "buttons": {
+      "capture_list": "التقاط قائمة",
+      "capture_text": "التقاط النص",
+      "capture_screenshot": "التقاط لقطة شاشة",
+      "confirm": "تأكيد",
+      "discard": "التخلص من الالتقاط",
+      "confirm_capture": "تأكيد الالتقاط",
+      "confirm_pagination": "تأكيد",
+      "confirm_limit": "تأكيد",
+      "confirm_reset": "تأكيد",
+      "finish_capture": "إنهاء الالتقاط",
+      "back": "رجوع",
+      "reset": "إعادة تشغيل التسجيل",
+      "finish": "إنهاء",
+      "cancel": "إلغاء",
+      "delete": "حذف"
+    },
+    "screenshot": {
+      "capture_fullpage": "التقاط الصفحة كاملة",
+      "capture_visible": "التقاط الجزء الظاهر",
+      "display_fullpage": "أخذ لقطة شاشة للصفحة كاملة",
+      "display_visible": "أخذ لقطة شاشة للجزء الظاهر"
+    },
+    "pagination": {
+      "title": "كيف يمكننا العثور على العنصر التالي من القائمة في الصفحة؟",
+      "click_next": "انقر على «التالي» للانتقال إلى الصفحة التالية",
+      "click_load_more": "انقر على «تحميل المزيد» لتحميل عناصر إضافية",
+      "scroll_down": "مرّر لأسفل لتحميل عناصر إضافية",
+      "scroll_up": "مرّر لأعلى لتحميل عناصر إضافية",
+      "none": "لا توجد عناصر إضافية للتحميل"
+    },
+    "limit": {
+      "title": "ما الحد الأقصى لعدد الصفوف التي تريد استخراجها؟",
+      "custom": "مخصص",
+      "enter_number": "أدخل رقمًا"
+    },
+    "fields": {
+      "label": "التسمية",
+      "data": "البيانات",
+      "field_label": "تسمية الحقل",
+      "field_data": "بيانات الحقل"
+    },
+    "messages": {
+      "list_selected": "تم تحديد القائمة بنجاح",
+      "list_empty": "تم تحديد القائمة. يرجى تحديد الحقول داخل القائمة."
+    },
+    "errors": {
+      "select_pagination": "يرجى تحديد نوع الترقيم.",
+      "select_pagination_element": "يرجى تحديد عنصر الترقيم أولًا.",
+      "select_limit": "يرجى تحديد حد أو إدخال حد مخصص.",
+      "invalid_limit": "يرجى إدخال حد صالح.",
+      "confirm_text_fields": "يرجى تأكيد جميع حقول النص",
+      "unable_create_settings": "تعذّر إنشاء إعدادات القائمة. تأكد من تحديد حقل واحد على الأقل للقائمة.",
+      "capture_text_discarded": "تم التخلص من النص الملتقط",
+      "capture_list_discarded": "تم التخلص من القائمة الملتقطة",
+      "label_required": "لا يمكن أن تكون التسمية فارغة",
+      "duplicate_label": "هذه التسمية موجودة بالفعل. يرجى استخدام تسمية فريدة.",
+      "no_text_captured": "يرجى تحديد عناصر النص قبل التأكيد.",
+      "capture_list_first": "يرجى تمرير المؤشر فوق قائمة وتحديد حقول النص داخلها أولًا",
+      "confirm_all_list_fields": "يرجى تأكيد جميع حقول القائمة الملتقطة قبل المتابعة"
+    },
+    "tooltips": {
+      "capture_list_first": "مرّر المؤشر فوق قائمة وحدّد حقول النص داخلها أولًا",
+      "confirm_all_list_fields": "يرجى تأكيد جميع حقول القائمة الملتقطة قبل المتابعة"
+    }
+  },
+  "save_recording": {
+    "title": "حفظ الروبوت",
+    "robot_name": "الاسم",
+    "buttons": {
+      "save": "حفظ",
+      "confirm": "تأكيد"
+    },
+    "notifications": {
+      "save_success": "تم حفظ الروبوت بنجاح",
+      "retrain_success": "تمت إعادة تدريب الروبوت بنجاح",
+      "save_error": "حدث خطأ أثناء حفظ الروبوت"
+    },
+    "errors": {
+      "user_not_logged": "المستخدم غير مسجل الدخول. تعذّر حفظ التسجيل.",
+      "exists_warning": "يوجد روبوت بهذا الاسم بالفعل. يرجى تأكيد استبدال الروبوت.",
+      "name_exists": "يوجد روبوت بهذا الاسم بالفعل. يرجى اختيار اسم آخر.",
+      "no_actions_performed": "تعذّر حفظ الروبوت. يرجى تنفيذ إجراء التقاط واحد على الأقل قبل الحفظ."
+    },
+    "tooltips": {
+      "saving": "جارٍ تحسين سير العمل وحفظه",
+      "optimizing": "جارٍ تحسين سير العمل"
+    }
+  },
+  "browser_recording": {
+    "modal": {
+      "confirm_discard": "هل أنت متأكد من التخلص من التسجيل؟",
+      "confirm_reset": "هل أنت متأكد من إعادة تشغيل التسجيل؟",
+      "reset_warning": "سيؤدي هذا إلى مسح جميع الالتقاطات السابقة في الجلسة الحالية، وستُعاد جلسة التسجيل للموقع نفسه."
+    },
+    "notifications": {
+      "terminated": "تم إنهاء التسجيل الحالي",
+      "environment_reset": "تمت إعادة ضبط بيئة المتصفح",
+      "reset_successful": "تمت إعادة ضبط جميع الالتقاطات بنجاح والعودة إلى الحالة الأولية",
+      "timeout_discarded": "انتهت مهلة جلسة التسجيل بعد 10 دقائق وتم التخلص من التسجيل تلقائيًا."
+    }
+  },
+  "interpretation_log": {
+    "titles": {
+      "output_preview": "معاينة بيانات المخرجات",
+      "screenshot": "لقطة الشاشة"
+    },
+    "messages": {
+      "additional_rows": "ستُستخرج صفوف إضافية من البيانات بعد إنهاء التسجيل.",
+      "successful_training": "لقد دربت الروبوت بنجاح على تنفيذ الإجراءات! انقر على الزر أدناه للاطلاع على معاينة البيانات التي سيستخرجها الروبوت.",
+      "no_selection": "يبدو أنك لم تحدد أي شيء للاستخراج بعد. وعندما تفعل ذلك، سيعرض الروبوت هنا معاينة لاختياراتك."
+    },
+    "data_sections": {
+      "binary_received": "---------- تم استلام بيانات مخرجات ثنائية ----------",
+      "serializable_received": "---------- تم استلام بيانات مخرجات قابلة للتسلسل ----------",
+      "mimetype": "mimetype: ",
+      "image_below": "الصورة معروضة أدناه:",
+      "separator": "--------------------------------------------------"
+    },
+    "notifications": {
+      "reset_success": "تمت إعادة ضبط معاينة المخرجات بنجاح"
+    }
+  },
+  "interpretation_buttons": {
+    "buttons": {
+      "preview": "عرض معاينة بيانات المخرجات",
+      "reset": "إعادة ضبط",
+      "yes": "نعم",
+      "no": "لا"
+    },
+    "messages": {
+      "extracting": "جارٍ استخراج البيانات... يرجى الانتظار",
+      "restart_required": "يرجى إعادة تنفيذ الروبوت بعد تحديث التسجيل",
+      "run_finished": "انتهى التشغيل",
+      "run_failed": "تعذّر بدء التشغيل"
+    },
+    "modal": {
+      "use_previous": "هل تريد استخدام اختيارك السابق كشرط لتنفيذ هذا الإجراء؟",
+      "previous_action": "كان إجراؤك السابق: ",
+      "element_text": "على عنصر يحمل النص "
+    },
+    "notifications": {
+      "reset_success": "تمت إعادة ضبط معاينة المخرجات بنجاح"
+    }
+  },
+  "recording_page": {
+    "loader": {
+      "browser_startup": "جارٍ تشغيل المتصفح... يرجى الانتظار"
+    }
+  },
+  "integration_settings": {
+    "title": "إعدادات التكامل",
+    "descriptions": {
+      "authenticated_as": "تمت المصادقة باسم: {{email}}"
+    },
+    "buttons": {
+      "submit": "إرسال",
+      "remove_integration": "إزالة التكامل"
+    },
+    "google": {
+      "title": "التكامل مع جدول Google",
+      "descriptions": {
+        "sync_info": "إذا فعّلت هذا الخيار، فستُلحق البيانات الملتقطة بجدول Google الخاص بك في كل مرة ينفّذ فيها هذا الروبوت مهمة بنجاح.",
+        "authenticated_as": "تمت المصادقة باسم: {{email}}"
+      },
+      "alerts": {
+        "success": {
+          "title": "تم دمج جدول Google بنجاح.",
+          "content": "في كل مرة يُنشئ فيها هذا الروبوت عملية تشغيل ناجحة، تُلحق بياناته الملتقطة بجدول Google «{{sheetName}}». يمكنك الاطلاع على تحديثات البيانات",
+          "here": "من هنا",
+          "note": "ملاحظة:",
+          "sync_limitation": "لن تتم مزامنة البيانات المستخرجة قبل التكامل مع جداول Google. وستتم مزامنة البيانات المستخرجة بعد التكامل فقط."
+        }
+      },
+      "buttons": {
+        "authenticate": "المصادقة مع Google",
+        "fetch_sheets": "جلب جداول Google",
+        "remove_integration": "إزالة التكامل",
+        "submit": "إرسال"
+      },
+      "fields": {
+        "select_sheet": "تحديد جدول Google",
+        "selected_sheet": "الجدول المحدد: {{name}} (المعرّف: {{id}})"
+      },
+      "errors": {
+        "auth_error": "حدث خطأ أثناء المصادقة مع Google",
+        "fetch_error": "حدث خطأ أثناء جلب ملفات الجداول: {{message}}",
+        "update_error": "حدث خطأ أثناء تحديث معرّف جدول Google: {{message}}",
+        "remove_error": "حدث خطأ أثناء إزالة تكامل جداول Google: {{message}}"
+      },
+      "notifications": {
+        "sheet_selected": "تم تحديد جدول Google بنجاح",
+        "integration_removed": "تمت إزالة تكامل جداول Google بنجاح"
+      }
+    },
+    "airtable": {
+      "title": "التكامل مع Airtable",
+      "descriptions": {
+        "sync_info": "إذا فعّلت هذا الخيار، فستُلحق البيانات الملتقطة بقاعدة Airtable الخاصة بك في كل مرة ينفّذ فيها هذا الروبوت مهمة بنجاح.",
+        "authenticated_as": "تمت المصادقة مع Airtable بنجاح. يمكنك الآن اختيار القاعدة والجدول للتكامل معهما."
+      },
+      "alerts": {
+        "success": {
+          "title": "تم دمج قاعدة Airtable بنجاح",
+          "content": "في كل مرة يُنشئ فيها هذا الروبوت عملية تشغيل ناجحة، تُلحق بياناته الملتقطة بقاعدة «{{baseName}}» وجدول «{{tableName}}». يمكنك الاطلاع على التحديثات",
+          "here": "من هنا",
+          "note": "ملاحظة:",
+          "sync_limitation": "لن تتم مزامنة إلا البيانات الملتقطة بعد التكامل مع Airtable."
+        }
+      },
+      "buttons": {
+        "authenticate": "الاتصال بـ Airtable",
+        "fetch_bases": "جلب قواعد Airtable",
+        "fetch_tables": "جلب جداول Airtable",
+        "remove_integration": "إزالة التكامل",
+        "submit": "تحديد القاعدة والجدول"
+      },
+      "fields": {
+        "select_base": "تحديد قاعدة Airtable",
+        "select_table": "تحديد جدول Airtable",
+        "selected_base": "القاعدة المحددة: {{name}}",
+        "selected_table": "الجدول المحدد: {{name}}"
+      },
+      "errors": {
+        "auth_error": "حدث خطأ أثناء المصادقة مع Airtable",
+        "fetch_error": "حدث خطأ أثناء جلب قواعد Airtable: {{message}}",
+        "fetch_tables_error": "حدث خطأ أثناء جلب جداول Airtable: {{message}}",
+        "update_error": "حدث خطأ أثناء تحديث قاعدة Airtable: {{message}}",
+        "remove_error": "حدث خطأ أثناء إزالة تكامل Airtable: {{message}}"
+      },
+      "notifications": {
+        "base_selected": "تم تحديد قاعدة Airtable بنجاح",
+        "table_selected": "تم تحديد جدول Airtable بنجاح",
+        "integration_removed": "تمت إزالة تكامل Airtable بنجاح",
+        "auth_success": "تمت المصادقة مع Airtable بنجاح"
+      }
+    }
+  },
+  "robot_duplication": {
+    "title": "تكرار الروبوت",
+    "descriptions": {
+      "purpose": "يُفيد تكرار الروبوت في استخراج البيانات من صفحات لها البنية نفسها.",
+      "example": "مثال: إذا أنشأت روبوتًا للرابط <0>{{url1}}</0>، يمكنك تكراره لاستخراج البيانات من صفحات مشابهة مثل <1>{{url2}}</1> دون تدريب روبوت من الصفر.",
+      "warning": "⚠️ تأكد من أن الصفحة الجديدة لها البنية نفسها التي للصفحة الأصلية."
+    },
+    "fields": {
+      "target_url": "الرابط المستهدف",
+      "new_name": "اسم الروبوت"
+    },
+    "buttons": {
+      "duplicate": "تكرار الروبوت",
+      "cancel": "إلغاء"
+    },
+    "notifications": {
+      "robot_not_found": "تعذّر العثور على تفاصيل الروبوت. يرجى المحاولة مرة أخرى.",
+      "url_required": "الرابط المستهدف مطلوب.",
+      "name_required": "اسم الروبوت مطلوب.",
+      "duplicate_success": "تم تكرار الروبوت بنجاح.",
+      "duplicate_error": "تعذّر تحديث الرابط المستهدف. يرجى المحاولة مرة أخرى.",
+      "unknown_error": "حدث خطأ أثناء تحديث الرابط المستهدف."
+    }
+  },
+  "robot_settings": {
+    "title": "الإعدادات",
+    "target_url": "الرابط المستهدف",
+    "robot_id": "معرّف الروبوت",
+    "robot_limit": "حد الروبوت",
+    "created_by_user": "أنشأه المستخدم",
+    "created_at": "تاريخ إنشاء الروبوت",
+    "compare_runs": "تفعيل المراقبة",
+    "errors": {
+      "robot_not_found": "تعذّر العثور على تفاصيل الروبوت. يرجى المحاولة مرة أخرى.",
+      "update_failed": "تعذّر تحديث إعدادات الروبوت. يرجى المحاولة مرة أخرى."
+    },
+    "buttons": {
+      "close": "إغلاق"
+    }
+  },
+  "robot_edit": {
+    "title": "تعديل الروبوت",
+    "change_name": "الاسم",
+    "robot_limit": "حد الروبوت",
+    "save": "حفظ التغييرات",
+    "cancel": "إلغاء",
+    "notifications": {
+      "update_success": "تم تحديث الروبوت بنجاح.",
+      "update_failed": "تعذّر تحديث الروبوت. يرجى المحاولة مرة أخرى.",
+      "update_error": "حدث خطأ أثناء تحديث الروبوت."
+    }
+  },
+  "schedule_settings": {
+    "title": "إعدادات الجدولة",
+    "run_every": "التشغيل كل",
+    "start_from": "البدء من",
+    "on_day": "في اليوم",
+    "at_around": "في حوالي",
+    "timezone": "المنطقة الزمنية",
+    "buttons": {
+      "delete_schedule": "حذف الجدولة",
+      "save_schedule": "حفظ الجدولة",
+      "cancel": "إلغاء"
+    },
+    "labels": {
+      "in_between": "بين",
+      "run_once_every": "التشغيل مرة واحدة كل",
+      "start_from_label": "البدء من",
+      "on_day_of_month": "في يوم محدد من الشهر",
+      "on_day": {
+        "st": "",
+        "nd": "",
+        "rd": "",
+        "th": ""
+      }
+    }
+  },
+  "main_page": {
+    "notifications": {
+      "interpretation_success": "تم تنفيذ الروبوت {{name}} بنجاح",
+      "interpretation_failed": "تعذّر تنفيذ الروبوت {{name}}",
+      "run_started": "جارٍ تشغيل الروبوت: {{name}}",
+      "run_start_failed": "تعذّر تشغيل الروبوت: {{name}}",
+      "schedule_success": "تمت جدولة الروبوت {{name}} بنجاح",
+      "schedule_failed": "تعذّرت جدولة الروبوت {{name}}",
+      "abort_success": "تم إيقاف تنفيذ الروبوت {{name}} بنجاح",
+      "abort_failed": "تعذّر إيقاف تنفيذ الروبوت {{name}}",
+      "abort_initiated": "جارٍ إيقاف تنفيذ الروبوت {{name}}",
+      "connection_failed": "تعذّر الاتصال بالمتصفح الخاص بالروبوت {{name}}"
+    },
+    "menu": {
+      "recordings": "الروبوتات",
+      "runs": "عمليات التشغيل",
+      "proxy": "البروكسي",
+      "apikey": "مفتاح API"
+    }
+  },
+  "browser_window": {
+    "attribute_modal": {
+      "title": "تحديد السمة",
+      "notifications": {
+        "list_select_success": "تم تحديد القائمة بنجاح. يرجى تحديد بيانات النص المراد استخراجها.",
+        "pagination_select_success": "تم تحديد عنصر الترقيم بنجاح."
+      }
+    },
+    "attribute_options": {
+      "anchor": {
+        "text": "النص: {{text}}",
+        "url": "الرابط: {{url}}"
+      },
+      "image": {
+        "alt_text": "النص البديل: {{altText}}",
+        "image_url": "رابط الصورة: {{imageUrl}}"
+      },
+      "default": {
+        "text": "النص: {{text}}"
+      }
+    }
+  },
+  "runs_table": {
+    "run_type_chips": {
+      "manual_run": "يدوي",
+      "scheduled_run": "مجدول",
+      "api": "API",
+      "sdk": "SDK",
+      "mcp": "MCP",
+      "cli": "CLI",
+      "unknown_run_type": "نوع تشغيل غير معروف"
+    },
+    "run_status_chips": {
+      "success": "ناجح",
+      "running": "قيد التشغيل",
+      "scheduled": "مجدول",
+      "queued": "في الانتظار",
+      "failed": "فشل",
+      "aborted": "أُوقف"
+    },
+    "run_settings_modal": {
+      "title": "إعدادات التشغيل",
+      "labels": {
+        "run_id": "معرّف التشغيل",
+        "run_by_user": "تم التشغيل بواسطة المستخدم",
+        "run_by_schedule": "تم التشغيل بمعرّف الجدولة",
+        "run_by_api": "تم التشغيل عبر API",
+        "run_type": "نوع التشغيل",
+        "run_by_cli": "تم التشغيل عبر CLI",
+        "run_by_mcp": "تم التشغيل عبر MCP",
+        "run_by_sdk": "تم التشغيل عبر SDK",
+        "run_by_unknown": "تم التشغيل بواسطة جهة غير معروفة"
+      }
+    }
+  },
+  "run_content": {
+    "tabs": {
+      "output_data": "بيانات المخرجات",
+      "log": "السجل"
+    },
+    "buttons": {
+      "stop": "إيقاف"
+    },
+    "loading": "جارٍ استخراج البيانات...",
+    "empty_output": "لا توجد بيانات مخرجات متاحة",
+    "captured_data": {
+      "title": "البيانات الملتقطة",
+      "download_csv": "تنزيل CSV",
+      "view_full": "عرض البيانات كاملة",
+      "items": "عنصر",
+      "schema_title": "النصوص الملتقطة",
+      "list_title": "القوائم الملتقطة"
+    },
+    "captured_screenshot": {
+      "title": "لقطات الشاشة الملتقطة",
+      "download": "تنزيل",
+      "render_failed": "تعذّر عرض لقطة الشاشة"
+    }
+  },
+  "navbar": {
+    "project_name": "Maxun",
+    "notifications": {
+      "success": {
+        "logout": "تم تسجيل الخروج بنجاح"
+      },
+      "errors": {
+        "logout": {
+          "unauthorized": "ليست لديك صلاحية لتنفيذ هذا الإجراء",
+          "server": "حدث خطأ في الخادم أثناء تسجيل الخروج",
+          "network": "حدث خطأ في الشبكة أثناء تسجيل الخروج",
+          "unknown": "حدث خطأ غير متوقع أثناء تسجيل الخروج"
+        }
+      }
+    },
+    "upgrade": {
+      "button": "ترقية",
+      "modal": {
+        "up_to_date": "🎉 أنت على أحدث إصدار!",
+        "new_version_available": "يتوفر إصدار جديد: {{version}}. قم بالترقية إلى أحدث إصدار للحصول على إصلاحات الأخطاء والتحسينات والميزات الجديدة!",
+        "view_updates": "عرض جميع التحديثات الجديدة",
+        "view_updates_link": "من هنا",
+        "tabs": {
+          "manual_setup": "ترقية الإعداد اليدوي",
+          "docker_setup": "ترقية إعداد Docker Compose"
+        }
+      }
+    },
+    "menu_items": {
+      "logout": "تسجيل الخروج",
+      "discord": "Discord",
+      "youtube": "YouTube",
+      "twitter": "Twitter (X)",
+      "language": "اللغة"
+    },
+    "recording": {
+      "discard": "التخلص من التسجيل"
+    }
+  },
+  "language_menu": {
+    "en": "الإنجليزية",
+    "es": "الإسبانية",
+    "ja": "اليابانية",
+    "zh": "الصينية",
+    "de": "الألمانية",
+    "tr": "التركية",
+    "ko": "الكورية",
+    "he": "العبرية",
+    "az": "الأذربيجانية",
+    "ar": "العربية"
+  }
+}
