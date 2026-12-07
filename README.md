@@ -50,12 +50,6 @@ The open-source web data platform for real-time web scraping, crawling, search, 
 </td>
 </tr>
 
-<tr>
-<td width="20%" align="center" valign="middle">
-<a href="https://www.swiftproxy.net/?ref=maxun">
-  <img src="https://github.com/user-attachments/assets/a1d2309b-d3bd-45e6-8760-ce1f8dcd18b9" alt="Swiftproxy" width="240" height="130">
-</a>
-</td>
 
 <tr>
 <td width="20%" align="center" valign="middle">
