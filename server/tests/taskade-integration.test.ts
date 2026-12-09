@@ -8,6 +8,7 @@ import {
   getRowsFromRunOutput,
   listTaskadeProjects,
   listTaskadeWorkspaces,
+  TaskadeApiError,
 } from '../src/workflow-management/integrations/taskade-api';
 
 interface RecordedRequest {
@@ -53,8 +54,34 @@ test('collects rows from lists, captured text, crawls and search results', () =>
   const rows = getRowsFromRunOutput({
     scrapeList: { 'List 1': [{ Name: 'Blue mug', Price: '$12' }, { Name: '', Price: '' }] },
     scrapeSchema: { Texts: [{ Heading: 'Spring sale' }] },
-    crawl: { Pages: [{ url: 'https://example.com/a', title: 'Page A' }] },
-    search: { results: [{ title: 'Result 1', url: 'https://example.com/r1' }] },
+    crawl: {
+      'Crawl Results': [
+        {
+          metadata: { title: 'Page A', url: 'https://example.com/a', description: 'About page A', favicon: 'x.ico' },
+          html: '<p>Page A</p>',
+          markdown: '# Page A',
+          text: 'Page A body',
+          links: ['https://example.com/b'],
+          screenshotVisible: 'https://files.example.com/a.png',
+        },
+        { metadata: { url: 'https://example.com/broken' }, error: 'Timeout' },
+      ],
+    },
+    search: {
+      'Search Results': {
+        query: 'mugs',
+        resultsCount: 2,
+        results: [
+          { title: 'Result 1', url: 'https://example.com/r1', description: 'First result', position: 1 },
+          {
+            searchResult: { query: 'mugs', position: 2, searchTitle: 'Result 2', searchDescription: 'Second result' },
+            metadata: { title: 'Page title 2', url: 'https://example.com/r2' },
+            html: '<p>Result 2</p>',
+            text: 'Result 2 body',
+          },
+        ],
+      },
+    },
     markdown: [{ content: '# Not a row' }],
     html: [{ content: '<p>Not a row</p>' }],
   });
@@ -62,9 +89,23 @@ test('collects rows from lists, captured text, crawls and search results', () =>
   assert.deepEqual(rows, [
     { Name: 'Blue mug', Price: '$12' },
     { Heading: 'Spring sale' },
-    { url: 'https://example.com/a', title: 'Page A' },
-    { title: 'Result 1', url: 'https://example.com/r1' },
+    { Title: 'Page A', URL: 'https://example.com/a', Description: 'About page A' },
+    { Title: 'Result 1', URL: 'https://example.com/r1', Description: 'First result' },
+    { Title: 'Result 2', URL: 'https://example.com/r2', Description: 'Second result' },
   ]);
+});
+
+test('accepts search results stored without a group name', () => {
+  assert.deepEqual(getRowsFromRunOutput({ search: { results: [{ title: 'Only', url: 'https://example.com/o' }] } }), [
+    { Title: 'Only', URL: 'https://example.com/o' },
+  ]);
+  assert.deepEqual(getRowsFromRunOutput({ search: [{ title: 'Direct' }] }), [{ Title: 'Direct' }]);
+});
+
+test('keeps captured text that is stored as plain values', () => {
+  const rows = getRowsFromRunOutput({ scrapeSchema: { '0': ['Spring sale', '', 42] } });
+  assert.deepEqual(rows, [{ Value: 'Spring sale' }, { Value: 42 }]);
+  assert.equal(formatTaskContent(rows[0]), 'Spring sale');
 });
 
 test('accepts list output stored as an array of lists', () => {
@@ -135,7 +176,7 @@ test('waits and retries when the API answers 429', async () => {
     }
     sendJson(res, 200, { ok: true, items: [{ id: 'ws-1', name: 'Team' }, null] });
   }, async (baseUrl) => {
-    const workspaces = await listTaskadeWorkspaces('fixture-token', { baseUrl });
+    const workspaces = await listTaskadeWorkspaces('fixture-token', { baseUrl, intervalMs: 0 });
     assert.deepEqual(workspaces, [{ id: 'ws-1', name: 'Team' }]);
     assert.equal(calls, 2);
   });
@@ -145,7 +186,7 @@ test('lists the projects of a workspace', async () => {
   await withFixtureServer((_req, res) => {
     sendJson(res, 200, { ok: true, items: [{ id: 'p-1', name: 'Leads' }, { id: 'p-2' }] });
   }, async (baseUrl, requests) => {
-    const projects = await listTaskadeProjects('fixture-token', 'ws 1', { baseUrl });
+    const projects = await listTaskadeProjects('fixture-token', 'ws 1', { baseUrl, intervalMs: 0 });
     assert.deepEqual(projects, [{ id: 'p-1', name: 'Leads' }, { id: 'p-2', name: 'Untitled project' }]);
     assert.equal(requests[0].url, '/folders/ws%201/projects');
   });
@@ -156,8 +197,37 @@ test('reports the Taskade error message', async () => {
     sendJson(res, 401, { ok: false, code: 'UNAUTHORIZED', message: 'Invalid token', statusMessage: 'Unauthorized' });
   }, async (baseUrl) => {
     await assert.rejects(
-      listTaskadeWorkspaces('bad-token', { baseUrl }),
-      { message: 'Taskade API error (401): Invalid token' }
+      listTaskadeWorkspaces('bad-token', { baseUrl, intervalMs: 0 }),
+      (error: unknown) =>
+        error instanceof TaskadeApiError &&
+        error.status === 401 &&
+        error.message === 'Taskade API error (401): Invalid token'
+
     );
   });
+});
+
+test('spaces every request, across calls that run at the same time', async () => {
+  let started = 0;
+  let lastArrival = 0;
+  let count = 0;
+  await withFixtureServer((_req, res) => {
+    count += 1;
+    lastArrival = Date.now();
+    sendJson(res, 200, { ok: true, items: [] });
+  }, async (baseUrl) => {
+    // Warm up the HTTP client, so that its first-request setup does not count.
+    await listTaskadeWorkspaces('fixture-token', { baseUrl, intervalMs: 0 });
+    count = 0;
+    started = Date.now();
+    await Promise.all([
+      listTaskadeWorkspaces('fixture-token', { baseUrl, intervalMs: 100 }),
+      listTaskadeProjects('fixture-token', 'ws-1', { baseUrl, intervalMs: 100 }),
+      listTaskadeWorkspaces('fixture-token', { baseUrl, intervalMs: 100 }),
+    ]);
+  });
+
+  // The third call waits for two slots of 100 ms.
+  assert.equal(count, 3);
+  assert.ok(lastArrival - started >= 190, `last request after ${lastArrival - started} ms`);
 });

@@ -22,7 +22,26 @@ export interface TaskadeApiOptions {
 
 type Row = Record<string, unknown>;
 
+/** An error from the Taskade API. Its message is safe to show to the user. */
+export class TaskadeApiError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = "TaskadeApiError";
+  }
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Every Taskade request from this server takes the next free slot, across runs and routes,
+// so that the server stays inside the API limit for its IP address.
+let nextRequestAt = 0;
+
+async function waitForTurn(intervalMs: number) {
+  const now = Date.now();
+  const start = Math.max(now, nextRequestAt);
+  nextRequestAt = start + intervalMs;
+  if (start > now) await sleep(start - now);
+}
 
 async function taskadeRequest<T>(
   token: string,
@@ -33,6 +52,7 @@ async function taskadeRequest<T>(
   attempt = 0
 ): Promise<T> {
   const baseUrl = options.baseUrl ?? TASKADE_API_URL;
+  await waitForTurn(options.intervalMs ?? REQUEST_INTERVAL_MS);
   try {
     const response = await axios.request<T>({
       method,
@@ -58,7 +78,10 @@ async function taskadeRequest<T>(
       return taskadeRequest<T>(token, method, path, body, options, attempt + 1);
     }
     const message = error.response?.data?.message || error.message;
-    throw new Error(status ? `Taskade API error (${status}): ${message}` : `Taskade API error: ${message}`);
+    throw new TaskadeApiError(
+      status ? `Taskade API error (${status}): ${message}` : `Taskade API error: ${message}`,
+      status
+    );
   }
 }
 
@@ -89,25 +112,66 @@ export async function listTaskadeProjects(
     .map((item) => ({ id: item.id, name: item.name || "Untitled project" }));
 }
 
-function hasContent(row: unknown): row is Row {
-  return (
-    !!row &&
-    typeof row === "object" &&
-    !Array.isArray(row) &&
-    Object.values(row as Row).some((value) => value !== null && value !== undefined && value !== "")
-  );
+function isObject(value: unknown): value is Row {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+function isFilled(value: unknown): boolean {
+  return value !== null && value !== undefined && value !== "";
+}
+
+function withoutEmptyFields(row: Row): Row | null {
+  const filled = Object.fromEntries(Object.entries(row).filter(([, value]) => isFilled(value)));
+  return Object.keys(filled).length > 0 ? filled : null;
+}
+
+function toRow(item: unknown): Row | null {
+  if (isObject(item)) return Object.values(item).some(isFilled) ? item : null;
+  if (["string", "number", "boolean"].includes(typeof item) && String(item).trim() !== "") {
+    return { Value: item };
+  }
+  return null;
+}
+
+/** Captured lists and texts: rows grouped by action name, or stored as an array of groups. */
 function collectRows(output: unknown, rows: Row[]) {
   if (!output || typeof output !== "object") return;
   const groups = Array.isArray(output) ? output : Object.values(output);
   for (const group of groups) {
-    if (Array.isArray(group)) {
-      group.filter(hasContent).forEach((row) => rows.push(row));
-    } else if (hasContent(group)) {
-      rows.push(group);
+    for (const item of Array.isArray(group) ? group : [group]) {
+      const row = toRow(item);
+      if (row) rows.push(row);
     }
   }
+}
+
+/**
+ * Crawl output is stored as `{ "Crawl Results": [page, ...] }` and search output as
+ * `{ "Search Results": { results: [result, ...] } }`. Arrays and a top-level `results` also work.
+ */
+function collectPages(output: unknown): unknown[] {
+  if (!output || typeof output !== "object") return [];
+  if (Array.isArray(output)) return output;
+  if (Array.isArray((output as Row).results)) return (output as Row).results as unknown[];
+  return Object.values(output).flatMap((group) =>
+    Array.isArray(group) ? group : isObject(group) && Array.isArray(group.results) ? group.results : []
+  );
+}
+
+/**
+ * A crawled page or search result also carries its HTML, Markdown, text, links and screenshots.
+ * Only its title, URL, description and summary go into the task.
+ */
+function toPageRow(page: unknown): Row | null {
+  if (!isObject(page) || page.error) return null;
+  const metadata = isObject(page.metadata) ? page.metadata : {};
+  const searchResult = isObject(page.searchResult) ? page.searchResult : {};
+  return withoutEmptyFields({
+    Title: page.title ?? searchResult.searchTitle ?? metadata.title,
+    URL: page.url ?? metadata.url,
+    Description: page.description ?? searchResult.searchDescription ?? metadata.description,
+    Summary: page.summary,
+  });
 }
 
 /**
@@ -120,12 +184,10 @@ export function getRowsFromRunOutput(serializableOutput: Record<string, any> | n
 
   collectRows(serializableOutput.scrapeList, rows);
   collectRows(serializableOutput.scrapeSchema, rows);
-  collectRows(serializableOutput.crawl, rows);
 
-  const search = serializableOutput.search;
-  if (search) {
-    const results = Array.isArray(search?.results) ? search.results : Array.isArray(search) ? search : [search];
-    results.filter(hasContent).forEach((row: Row) => rows.push(row));
+  for (const page of [...collectPages(serializableOutput.crawl), ...collectPages(serializableOutput.search)]) {
+    const row = toPageRow(page);
+    if (row) rows.push(row);
   }
 
   return rows;
@@ -175,7 +237,6 @@ export async function createTaskadeTasks(
   const contents = rows.map(formatTaskContent).filter((content) => content !== "");
   if (contents.length === 0) return 0;
 
-  const intervalMs = options.intervalMs ?? REQUEST_INTERVAL_MS;
   const path = `/projects/${encodeURIComponent(projectId)}/tasks/`;
 
   const parent = await taskadeRequest<{ item: CreatedTask[] }>(token, "POST", path, {
@@ -183,12 +244,11 @@ export async function createTaskadeTasks(
   }, options);
   const parentId = parent.item?.[0]?.id;
   if (!parentId) {
-    throw new Error("Taskade API error: the run task was not created");
+    throw new TaskadeApiError("Taskade API error: the run task was not created");
   }
 
   let created = 0;
   for (let i = 0; i < contents.length; i += TASKS_PER_REQUEST) {
-    await sleep(intervalMs);
     const batch = contents.slice(i, i + TASKS_PER_REQUEST).map((content) => ({
       content,
       contentType: "text/plain",

@@ -795,9 +795,14 @@ export const RobotIntegrationPage = ({
                   <TextField sx={{ marginBottom: "15px" }} select label={t("integration_settings.taskade.fields.select_project")} required value={settings.taskadeProjectId} onChange={handleTaskadeProjectSelect} disabled={!settings.taskadeWorkspaceId} fullWidth>
                     {taskadeProjects.map((project) => (<MenuItem key={project.id} value={project.id}>{project.name}</MenuItem>))}
                   </TextField>
-                  <Button variant="contained" color="primary" onClick={updateTaskadeProject} style={{ marginTop: "10px" }} disabled={!settings.taskadeProjectId || loading}>
-                    {t("integration_settings.taskade.buttons.submit")}
-                  </Button>
+                  <Box sx={{ display: "flex", gap: "15px", marginTop: "10px" }}>
+                    <Button variant="contained" color="primary" onClick={updateTaskadeProject} disabled={!settings.taskadeProjectId || loading}>
+                      {t("integration_settings.taskade.buttons.submit")}
+                    </Button>
+                    <Button variant="outlined" color="error" onClick={removeTaskadeIntegration} disabled={loading}>
+                      {t("integration_settings.taskade.buttons.remove_integration")}
+                    </Button>
+                  </Box>
                 </>
               )}
             </>
@@ -814,7 +819,7 @@ export const RobotIntegrationPage = ({
       case "airtable":
         return "Airtable Integration";
       case "taskade":
-        return "Taskade Integration";
+        return t("integration_settings.taskade.title");
       case "webhook":
         return "Webhook Integration";
       default:

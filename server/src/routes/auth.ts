@@ -8,7 +8,7 @@ import { genAPIKey } from "../utils/api";
 import { google } from "googleapis";
 import { capture } from "../utils/analytics";
 import crypto from 'crypto';
-import { listTaskadeProjects, listTaskadeWorkspaces } from "../workflow-management/integrations/taskade-api";
+import { listTaskadeProjects, listTaskadeWorkspaces, TaskadeApiError } from "../workflow-management/integrations/taskade-api";
 
 declare module "express-session" {
   interface SessionData {
@@ -943,6 +943,16 @@ router.get("/airtable/tables", requireSignIn, async (req: Request, res) => {
 });
 
 // Taskade integration (personal access token)
+// A Taskade API message is safe to show. Any other failure is logged and answered with a generic message.
+const sendTaskadeError = (res: Response, error: any, action: string) => {
+  if (error instanceof TaskadeApiError) {
+    const status = error.status && error.status >= 400 && error.status < 500 ? 400 : 502;
+    return res.status(status).json({ message: error.message });
+  }
+  console.error(`Taskade ${action} error:`, error);
+  return res.status(500).json({ message: `Could not ${action}. Check the server log.` });
+};
+
 const findOwnedRobot = (robotId: unknown, userId: string | undefined) => {
   if (!robotId || !userId) return null;
   return Robot.findOne({
@@ -974,7 +984,7 @@ router.post("/taskade/connect", requireSignIn, async (req: Request, res) => {
 
     res.json({ message: "Taskade connected successfully" });
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    sendTaskadeError(res, error, "connect Taskade");
   }
 });
 
@@ -989,7 +999,7 @@ router.get("/taskade/workspaces", requireSignIn, async (req: Request, res) => {
 
     res.json(await listTaskadeWorkspaces(safeDecrypt(robot.taskade_access_token)));
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    sendTaskadeError(res, error, "load Taskade workspaces");
   }
 });
 
@@ -1009,7 +1019,7 @@ router.get("/taskade/projects", requireSignIn, async (req: Request, res) => {
 
     res.json(await listTaskadeProjects(safeDecrypt(robot.taskade_access_token), String(workspaceId)));
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    sendTaskadeError(res, error, "load Taskade projects");
   }
 });
 
@@ -1040,7 +1050,7 @@ router.post("/taskade/update", requireSignIn, async (req: Request, res) => {
 
     res.json({ message: "Taskade project updated successfully" });
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    sendTaskadeError(res, error, "save the Taskade project");
   }
 });
 
@@ -1072,6 +1082,6 @@ router.post("/taskade/remove", requireSignIn, async (req: Request, res) => {
 
     res.json({ message: "Taskade integration removed successfully" });
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    sendTaskadeError(res, error, "remove the Taskade integration");
   }
 });
