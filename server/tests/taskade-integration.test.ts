@@ -6,6 +6,7 @@ import {
   createTaskadeTasks,
   formatTaskContent,
   getRowsFromRunOutput,
+  listTaskadeFolders,
   listTaskadeProjects,
   listTaskadeWorkspaces,
   TaskadeApiError,
@@ -230,4 +231,37 @@ test('spaces every request, across calls that run at the same time', async () =>
   // The third call waits for two slots of 100 ms.
   assert.equal(count, 3);
   assert.ok(lastArrival - started >= 190, `last request after ${lastArrival - started} ms`);
+});
+
+test('lists the folders of every workspace, home folder included', async () => {
+  await withFixtureServer((req, res) => {
+    if (req.url === '/workspaces') {
+      sendJson(res, 200, { ok: true, items: [{ id: 'ws-1', name: 'Team' }, { id: 'ws-2', name: 'Solo' }] });
+    } else if (req.url === '/workspaces/ws-1/folders') {
+      sendJson(res, 200, { ok: true, items: [{ id: 'ws-1', name: 'Home' }, { id: 'f-1', name: 'Marketing' }] });
+    } else {
+      sendJson(res, 200, { ok: true, items: [] });
+    }
+  }, async (baseUrl, requests) => {
+    const folders = await listTaskadeFolders('fixture-token', { baseUrl, intervalMs: 0 });
+    assert.deepEqual(folders, [
+      { id: 'ws-1', name: 'Team / Home' },
+      { id: 'f-1', name: 'Team / Marketing' },
+      { id: 'ws-2', name: 'Solo' },
+    ]);
+    assert.deepEqual(requests.map((request) => request.url), ['/workspaces', '/workspaces/ws-1/folders', '/workspaces/ws-2/folders']);
+  });
+});
+
+test('reports a network failure as a plain error', async () => {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+
+  await assert.rejects(
+    listTaskadeWorkspaces('fixture-token', { baseUrl: `http://127.0.0.1:${port}`, intervalMs: 0 }),
+    (error: unknown) =>
+      error instanceof Error && !(error instanceof TaskadeApiError) && error.message.startsWith('Taskade request failed:')
+  );
 });

@@ -77,11 +77,11 @@ async function taskadeRequest<T>(
       await sleep(waitSeconds * 1000);
       return taskadeRequest<T>(token, method, path, body, options, attempt + 1);
     }
-    const message = error.response?.data?.message || error.message;
-    throw new TaskadeApiError(
-      status ? `Taskade API error (${status}): ${message}` : `Taskade API error: ${message}`,
-      status
-    );
+    if (!status) {
+      // No API response, for example a network failure. The route logs it and shows a generic message.
+      throw new Error(`Taskade request failed: ${error.message}`);
+    }
+    throw new TaskadeApiError(`Taskade API error (${status}): ${error.response?.data?.message || error.message}`, status);
   }
 }
 
@@ -98,14 +98,39 @@ export async function listTaskadeWorkspaces(
     .map((item) => ({ id: item.id, name: item.name || item.id }));
 }
 
-/** Lists the projects in a workspace. */
+/**
+ * Lists the folders of every workspace, as "Workspace / Folder". The folder list of a workspace
+ * includes its home folder, whose ID is the workspace ID.
+ */
+export async function listTaskadeFolders(
+  token: string,
+  options: TaskadeApiOptions = {}
+): Promise<TaskadeItem[]> {
+  const folders: TaskadeItem[] = [];
+  for (const workspace of await listTaskadeWorkspaces(token, options)) {
+    const data = await taskadeRequest<{ items?: Array<TaskadeItem | null> }>(
+      token, "GET", `/workspaces/${encodeURIComponent(workspace.id)}/folders`, undefined, options
+    );
+    const items = (data.items || []).filter((item): item is TaskadeItem => !!item && !!item.id);
+    if (items.length === 0) {
+      folders.push(workspace);
+      continue;
+    }
+    for (const folder of items) {
+      folders.push({ id: folder.id, name: `${workspace.name} / ${folder.name || folder.id}` });
+    }
+  }
+  return folders;
+}
+
+/** Lists the projects in a workspace folder. */
 export async function listTaskadeProjects(
   token: string,
-  workspaceId: string,
+  folderId: string,
   options: TaskadeApiOptions = {}
 ): Promise<TaskadeItem[]> {
   const data = await taskadeRequest<{ items?: Array<{ id: string; name?: string } | null> }>(
-    token, "GET", `/folders/${encodeURIComponent(workspaceId)}/projects`, undefined, options
+    token, "GET", `/folders/${encodeURIComponent(folderId)}/projects`, undefined, options
   );
   return (data.items || [])
     .filter((item): item is { id: string; name?: string } => !!item && !!item.id)

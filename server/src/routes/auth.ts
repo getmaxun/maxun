@@ -8,7 +8,7 @@ import { genAPIKey } from "../utils/api";
 import { google } from "googleapis";
 import { capture } from "../utils/analytics";
 import crypto from 'crypto';
-import { listTaskadeProjects, listTaskadeWorkspaces, TaskadeApiError } from "../workflow-management/integrations/taskade-api";
+import { listTaskadeFolders, listTaskadeProjects, listTaskadeWorkspaces, TaskadeApiError } from "../workflow-management/integrations/taskade-api";
 
 declare module "express-session" {
   interface SessionData {
@@ -988,7 +988,7 @@ router.post("/taskade/connect", requireSignIn, async (req: Request, res) => {
   }
 });
 
-// Get the Taskade workspaces of the saved token
+// Get the workspace folders of the saved token, as "Workspace / Folder"
 router.get("/taskade/workspaces", requireSignIn, async (req: Request, res) => {
   const authenticatedReq = req as AuthenticatedRequest;
   try {
@@ -997,13 +997,13 @@ router.get("/taskade/workspaces", requireSignIn, async (req: Request, res) => {
       return res.status(400).json({ message: "Robot not connected to Taskade" });
     }
 
-    res.json(await listTaskadeWorkspaces(safeDecrypt(robot.taskade_access_token)));
+    res.json(await listTaskadeFolders(safeDecrypt(robot.taskade_access_token)));
   } catch (error: any) {
     sendTaskadeError(res, error, "load Taskade workspaces");
   }
 });
 
-// Get the projects of a Taskade workspace
+// Get the projects of a Taskade workspace folder
 router.get("/taskade/projects", requireSignIn, async (req: Request, res) => {
   const authenticatedReq = req as AuthenticatedRequest;
   const { robotId, workspaceId } = req.query;
