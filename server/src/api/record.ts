@@ -386,6 +386,7 @@ function formatRunResponse(run: any) {
             searchData: {},
             markdown: '',
             html: '',
+            rawHtml: undefined as string | undefined,
             links: [] as string[],
             summary: null as string | null,
             promptResult: null as any
@@ -417,6 +418,10 @@ function formatRunResponse(run: any) {
 
     if (output.html && Array.isArray(output.html)) {
         formattedRun.data.html = output.html[0]?.content || '';
+    }
+
+    if (output.rawHtml && Array.isArray(output.rawHtml)) {
+        formattedRun.data.rawHtml = output.rawHtml[0]?.content || undefined;
     }
 
     if (output.summary && Array.isArray(output.summary) && output.summary.length > 0) {
@@ -779,8 +784,8 @@ async function executeRun(id: string, userId: string) {
             let formats = rawFormats && rawFormats.length > 0 ? rawFormats : ['markdown'];
 
             if (requestedFormats && Array.isArray(requestedFormats) && requestedFormats.length > 0) {
-                formats = requestedFormats.filter((f): f is 'text' | 'markdown' | 'html' | 'links' | 'screenshot-visible' | 'screenshot-fullpage' | 'summary' =>
-                    ['text', 'markdown', 'html', 'links', 'screenshot-visible', 'screenshot-fullpage', 'summary'].includes(f)
+                formats = requestedFormats.filter((f): f is 'text' | 'markdown' | 'html' | 'rawHtml' | 'links' | 'screenshot-visible' | 'screenshot-fullpage' | 'summary' =>
+                    ['text', 'markdown', 'html', 'rawHtml', 'links', 'screenshot-visible', 'screenshot-fullpage', 'summary'].includes(f)
                 );
             }
 
@@ -908,6 +913,20 @@ async function executeRun(id: string, userId: string) {
                     } catch (error: any) {
                         logger.log('warn', `HTML conversion failed for API run ${plainRun.runId}: ${error.message}`);
                     }
+                }
+
+                if (formats.includes('rawHtml')) {
+                  try {
+                    const rawHtml = await Promise.race([
+                      currentPage.content(),
+                      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Raw HTML capture timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT)),
+                    ]);
+                    if (rawHtml && rawHtml.trim().length > 0) {
+                      serializableOutput.rawHtml = [{ content: rawHtml }];
+                    }
+                  } catch (error: any) {
+                    logger.log('warn', `Raw HTML capture failed for API run ${plainRun.runId}: ${error.message}`);
+                  }
                 }
 
                 if (formats.includes('links')) {
@@ -1499,7 +1518,7 @@ async function waitForRunCompletion(runId: string, interval: number = 2000) {
  *                   enum: [markdown, html]
  *                 description: Optional override formats for this run.
  *           example:
- *             formats: ['markdown','html','text','links','summary','screenshot-visible','screenshot-fullpage']
+ *             formats: ['markdown','html','rawHtml','text','links','summary','screenshot-visible','screenshot-fullpage']
  *     responses:
  *       200:
  *         description: Robot run started successfully.

@@ -96,6 +96,7 @@ export function hasExpectedRobotOutput(
   const formatToFieldMap: Record<string, string> = {
     'markdown': 'markdown',
     'html': 'html',
+    'rawHtml': 'rawHtml',
     'text': 'text',
     'screenshot-visible': 'screenshotVisible',
     'screenshot-fullpage': 'screenshotFullpage',

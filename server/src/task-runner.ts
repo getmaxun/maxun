@@ -307,6 +307,20 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
             serializableOutput.html = [{ content: html }];
           }
 
+          if (formats.includes('rawHtml')) {
+            try {
+              const rawHtml = await Promise.race([
+                currentPage.content(),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Raw HTML capture timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT)),
+              ]);
+              if (rawHtml && rawHtml.trim().length > 0) {
+                serializableOutput.rawHtml = [{ content: rawHtml }];
+              }
+            } catch (error: any) {
+              logger.log('warn', `Raw HTML capture failed for run ${data.runId}: ${error.message}`);
+            }
+          }
+
           if (formats.includes('links')) {
             try {
               const links = await Promise.race([convertPageToLinks(url, currentPage), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
