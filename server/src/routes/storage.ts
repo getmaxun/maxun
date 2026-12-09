@@ -259,6 +259,12 @@ router.get('/recordings/:id', requireSignIn, async (req, res) => {
       data.recording_meta = meta;
     }
 
+    // A raw row skips Robot.toJSON, so remove the Taskade token here too.
+    if (data) {
+      (data as any).taskade_connected = Boolean(data.taskade_access_token);
+      delete (data as any).taskade_access_token;
+    }
+
     return res.send(data);
   } catch (e) {
     logger.log('info', 'Error while reading robots');

@@ -747,7 +747,7 @@ export const RobotIntegrationPage = ({
         </>
       ) : (
         <>
-          {!recording?.taskade_access_token ? (
+          {!recording?.taskade_connected ? (
             <>
               <p>{t("integration_settings.taskade.descriptions.sync_info")}</p>
               <TextField

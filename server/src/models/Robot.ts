@@ -104,6 +104,14 @@ class Robot extends Model<RobotAttributes, RobotCreationAttributes> implements R
   public taskade_project_name!: string | null;
   public schedule!: ScheduleConfig | null;
   public webhooks!: WebhookConfig[] | null;
+
+  // The Taskade token never leaves the server. Responses carry taskade_connected instead.
+  public toJSON<T extends RobotAttributes>(): T {
+    const values = { ...super.toJSON() } as Record<string, unknown>;
+    values.taskade_connected = Boolean(values.taskade_access_token);
+    delete values.taskade_access_token;
+    return values as T;
+  }
 }
 
 Robot.init(
