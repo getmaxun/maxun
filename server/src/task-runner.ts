@@ -22,6 +22,7 @@ import { BinaryOutputService } from './storage/mino';
 import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToScreenshot, convertPageToText } from './markdownify/scrape';
 import { executeBrowserAgent } from './sdk/browserAgent';
 import { processRobotOutputFormats } from './utils/output-post-processor';
+import { getRobotScrapeOptions } from './utils/scrapeOptions';
 import { getInterpretationFailureReason, hasExpectedRobotOutput, flushReloadAndCheckPartialOutput } from './utils/output-validation';
 import { handleRunRecording } from './workflow-management/scheduler';
 import { compareExtractRunWithPrevious, compareRunOutputsWithPrevious } from './utils/run-comparison';
@@ -252,27 +253,29 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
 
           const serializableOutput: any = {};
           const binaryOutput: any = {};
-          const SCRAPE_TIMEOUT = 120000;
+          const scrapeOptions = getRobotScrapeOptions(recording);
+          // Leave room for a longer navigation timeout and the extra wait.
+          const SCRAPE_TIMEOUT = 120000 + Math.max(0, (scrapeOptions.timeout ?? 30000) - 30000) + (scrapeOptions.waitFor ?? 0);
 
           if (formats.includes('screenshot-visible')) {
-            const buf = await Promise.race([convertPageToScreenshot(url, currentPage, false), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
+            const buf = await Promise.race([convertPageToScreenshot(url, currentPage, false, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
             if (!binaryOutput['screenshot-visible']) binaryOutput['screenshot-visible'] = { data: buf.toString('base64'), mimeType: 'image/png' };
           }
 
           if (formats.includes('screenshot-fullpage')) {
-            const buf = await Promise.race([convertPageToScreenshot(url, currentPage, true), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
+            const buf = await Promise.race([convertPageToScreenshot(url, currentPage, true, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
             if (!binaryOutput['screenshot-fullpage']) binaryOutput['screenshot-fullpage'] = { data: buf.toString('base64'), mimeType: 'image/png' };
           }
 
           if (formats.includes('text')) {
-            const text = await Promise.race([convertPageToText(url, currentPage), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
+            const text = await Promise.race([convertPageToText(url, currentPage, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
             if (text) serializableOutput.text = [{ content: text }];
           }
 
           let markdown = '';
           if (formats.includes('markdown') || formats.includes('summary')) {
             try {
-              markdown = await Promise.race([convertPageToMarkdown(url, currentPage), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
+              markdown = await Promise.race([convertPageToMarkdown(url, currentPage, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
               if (markdown && markdown.trim().length > 0 && formats.includes('markdown')) {
                 serializableOutput.markdown = [{ content: markdown }];
               }
@@ -284,7 +287,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           if (formats.includes('summary')) {
             try {
               if (!markdown) {
-                markdown = await Promise.race([convertPageToMarkdown(url, currentPage), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
+                markdown = await Promise.race([convertPageToMarkdown(url, currentPage, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
               }
               if (markdown && markdown.trim().length > 0) {
                 const { summarizeMarkdown } = require('./utils/summarizer');
@@ -303,13 +306,13 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           }
 
           if (formats.includes('html')) {
-            const html = await Promise.race([convertPageToHTML(url, currentPage), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
+            const html = await Promise.race([convertPageToHTML(url, currentPage, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
             serializableOutput.html = [{ content: html }];
           }
 
           if (formats.includes('links')) {
             try {
-              const links = await Promise.race([convertPageToLinks(url, currentPage), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
+              const links = await Promise.race([convertPageToLinks(url, currentPage, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
               if (links && links.length > 0) serializableOutput.links = links.map((link: string) => ({ url: link }));
             } catch (error: any) {
               logger.log('warn', `Links extraction failed for run ${data.runId}: ${error.message}`);
@@ -477,6 +480,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       if (robotType === 'crawl' || robotType === 'search') {
         const processedOutput = await processRobotOutputFormats({
           robotType,
+          scrapeOptions: getRobotScrapeOptions(recording),
           outputFormats,
           categorizedOutput: { crawl: categorizedOutput.crawl as Record<string, any>, search: categorizedOutput.search as Record<string, any> },
           initialBinaryOutput: binaryOutput,

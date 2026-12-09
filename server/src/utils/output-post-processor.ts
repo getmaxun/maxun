@@ -2,6 +2,7 @@ import logger from '../logger';
 import { parseMarkdown } from '../markdownify/markdown';
 import { DEFAULT_OUTPUT_FORMATS } from '../constants/output-formats';
 import { LLMConfig } from '../sdk/browserAgent';
+import { ScrapeOptions } from './scrapeOptions';
 
 interface CategorizedOutput {
   crawl: Record<string, any>;
@@ -14,6 +15,8 @@ interface ProcessRobotOutputParams {
   categorizedOutput: CategorizedOutput;
   initialBinaryOutput?: Record<string, any>;
   llmConfig?: LLMConfig;
+  /** The robot's page scrape options; `onlyMainContent` steers markdown conversion. */
+  scrapeOptions?: ScrapeOptions;
 }
 
 interface ProcessRobotOutputResult {
@@ -34,7 +37,9 @@ export async function processRobotOutputFormats(
     categorizedOutput,
     initialBinaryOutput,
     llmConfig,
+    scrapeOptions,
   } = params;
+  const markdownOptions = { onlyMainContent: scrapeOptions?.onlyMainContent };
 
   const binaryOutput: Record<string, any> = {
     ...(initialBinaryOutput || {}),
@@ -63,7 +68,7 @@ export async function processRobotOutputFormats(
         let markdownConversionSucceeded = false;
         if (effectiveFormats.includes('markdown') && pageResult.html) {
           try {
-            pageResult.markdown = await parseMarkdown(pageResult.html, pageResult.metadata?.url);
+            pageResult.markdown = await parseMarkdown(pageResult.html, pageResult.metadata?.url, markdownOptions);
             markdownConversionSucceeded = true;
           } catch (e: any) {
             logger.log('warn', `Failed to convert crawl page to markdown: ${e.message}`);
@@ -111,7 +116,7 @@ export async function processRobotOutputFormats(
           let markdownConversionSucceeded = false;
           if (effectiveFormats.includes('markdown') && result.html) {
             try {
-              result.markdown = await parseMarkdown(result.html, result.metadata?.url);
+              result.markdown = await parseMarkdown(result.html, result.metadata?.url, markdownOptions);
               markdownConversionSucceeded = true;
             } catch (e: any) {
               logger.log('warn', `Failed to convert search result to markdown: ${e.message}`);

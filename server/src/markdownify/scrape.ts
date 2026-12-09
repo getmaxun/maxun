@@ -3,6 +3,10 @@ import { parseMarkdown } from "./markdown";
 import logger from "../logger";
 import { isBackgroundRequest } from "../utils/backgroundRequests";
 import { assertSafeNavigationUrl } from '../utils/navigation-guard';
+import {
+  ScrapeOptions, applyTagFilters, isAdHost, scrapeOptionsNeedNavigation,
+  MOBILE_VIEWPORT, MOBILE_USER_AGENT,
+} from '../utils/scrapeOptions';
 
 interface PageState {
   /** Open XHR/fetch requests that can carry page data. */
@@ -11,6 +15,8 @@ interface PageState {
   readyFor?: string;
   /** Cleaned DOM snapshot shared by the markdown and HTML formats. */
   snapshot?: { url: string; html: Promise<string> };
+  /** Scrape options already applied to this page (request-level settings). */
+  appliedOptions?: ScrapeOptions;
 }
 
 const pageStates = new WeakMap<Page, PageState>();
@@ -70,6 +76,70 @@ async function waitForPageReady(page: Page): Promise<void> {
 
     await idle(page, 2000);
   } catch {}
+}
+
+/** waitForPageReady plus the scrape options' waitForSelector / waitFor. */
+async function waitForPageReadyWithOptions(page: Page, options: ScrapeOptions): Promise<void> {
+  await waitForPageReady(page);
+  if (options.waitForSelector) {
+    await page.waitForSelector(options.waitForSelector, { state: 'attached', timeout: options.timeout ?? 30000 })
+      .catch((err: any) => logger.log('warn', `[Scrape] waitForSelector "${options.waitForSelector}" did not match: ${err?.message || err}`));
+  }
+  if (options.waitFor && options.waitFor > 0 && !page.isClosed()) {
+    await page.waitForTimeout(options.waitFor).catch(() => {});
+  }
+}
+
+/**
+ * Applies request-level scrape options (headers, cookies, mobile emulation,
+ * ad blocking) to a page once, before it navigates. Every step is
+ * best-effort: a failure is logged and the scrape carries on without it.
+ */
+async function applyRequestOptions(page: Page, options: ScrapeOptions, targetUrl: string): Promise<void> {
+  const state = ensurePageState(page);
+  if (state.appliedOptions) return;
+  state.appliedOptions = options;
+  const headers: Record<string, string> = { ...(options.headers || {}) };
+
+  if (options.mobile) {
+    await page.setViewportSize(MOBILE_VIEWPORT)
+      .catch((err: any) => logger.log('warn', `[Scrape] Mobile viewport failed: ${err?.message}`));
+    if (!Object.keys(headers).some(h => h.toLowerCase() === 'user-agent')) {
+      headers['User-Agent'] = MOBILE_USER_AGENT;
+    }
+    // navigator.userAgent and touch support too, where the browser is Chromium.
+    try {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setUserAgentOverride', { userAgent: MOBILE_USER_AGENT });
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }).catch(() => {});
+    } catch {
+      // Not Chromium: the User-Agent request header still applies.
+    }
+  }
+
+  if (Object.keys(headers).length > 0) {
+    await page.setExtraHTTPHeaders(headers)
+      .catch((err: any) => logger.log('warn', `[Scrape] Custom headers could not be set: ${err?.message}`));
+  }
+
+  if (options.cookies && options.cookies.length > 0) {
+    let host = '';
+    try { host = new URL(targetUrl).hostname; } catch {}
+    for (const cookie of options.cookies) {
+      const domain = cookie.domain || host;
+      if (!domain) continue;
+      await page.context().addCookies([{ name: cookie.name, value: cookie.value, domain, path: cookie.path || '/' }])
+        .catch((err: any) => logger.log('warn', `[Scrape] Cookie "${cookie.name}" could not be set: ${err?.message}`));
+    }
+  }
+
+  if (options.blockAds) {
+    await page.route('**/*', (route) => {
+      let host = '';
+      try { host = new URL(route.request().url()).hostname; } catch {}
+      return host && isAdHost(host) ? route.abort('blockedbyclient').catch(() => {}) : route.fallback().catch(() => {});
+    }).catch((err: any) => logger.log('warn', `[Scrape] Ad blocking could not be enabled: ${err?.message}`));
+  }
 }
 
 async function dismissOverlays(page: Page): Promise<void> {
@@ -164,12 +234,12 @@ async function dismissOverlays(page: Page): Promise<void> {
  * (text, links, markdown, html) goes through here, so a run asking for several
  * formats pays the wait once instead of once per format.
  */
-async function preparePage(page: Page, url: string): Promise<void> {
-  await gotoWithFallback(page, url);
+async function preparePage(page: Page, url: string, options: ScrapeOptions = {}): Promise<void> {
+  await gotoWithFallback(page, url, false, options);
   const state = ensurePageState(page);
   const key = normaliseUrl(page.url() || url);
   if (state.readyFor === key) return;
-  await waitForPageReady(page);
+  await waitForPageReadyWithOptions(page, options);
   await dismissOverlays(page);
   state.readyFor = normaliseUrl(page.url() || url);
 }
@@ -178,13 +248,18 @@ const lastRequestedTarget = new WeakMap<object, string>();
 
 const normaliseUrl = (u: string) => u.split('#')[0].replace(/\/$/, '');
 
-async function gotoWithFallback(page: any, url: string, forScreenshot = false) {
+async function gotoWithFallback(page: any, url: string, forScreenshot = false, options: ScrapeOptions = {}) {
   // Every scrape conversion navigates through here; refuse internal targets
   // before the browser is pointed at them.
   await assertSafeNavigationUrl(url);
+  // Request-level options must be in place before the page loads, so a page
+  // that is already on the URL is reloaded the first time they are applied.
+  const mustNavigate = scrapeOptionsNeedNavigation(options) && !ensurePageState(page).appliedOptions;
+  await applyRequestOptions(page, options, url);
+  const timeout = options.timeout ?? 30000;
   try {
     const current = page.url();
-    if (current && current !== 'about:blank') {
+    if (!mustNavigate && current && current !== 'about:blank') {
       const normalise = (u: string) => u.split('#')[0].split('?')[0].replace(/\/$/, '');
       if (normalise(current) === normalise(url)) return;
     }
@@ -194,15 +269,15 @@ async function gotoWithFallback(page: any, url: string, forScreenshot = false) {
   const waitUntil = forScreenshot ? 'load' : 'domcontentloaded';
   let response;
   try {
-    response = await page.goto(url, { waitUntil, timeout: 30000 });
+    response = await page.goto(url, { waitUntil, timeout });
   } catch (err) {
-    response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
   }
   if (response && response.status() >= 500) {
     logger.log('warn', `[Scrape] ${url} returned HTTP ${response.status()}, retrying navigation once`);
     await new Promise(r => setTimeout(r, 2500));
     try {
-      const retryResponse = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const retryResponse = await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
       return retryResponse;
     } catch {
       return response;
@@ -286,13 +361,17 @@ function snapshotCleanHtml(page: Page): Promise<string> {
   });
 }
 
-/** One cleaned snapshot per page+URL, shared by the markdown and HTML formats. */
-async function getCleanHtml(page: Page, url: string): Promise<string> {
-  await preparePage(page, url);
+/**
+ * One cleaned snapshot per page+URL, shared by the markdown and HTML formats,
+ * with the scrape options' includeTags / excludeTags applied.
+ */
+async function getCleanHtml(page: Page, url: string, options: ScrapeOptions = {}): Promise<string> {
+  await preparePage(page, url, options);
   const state = ensurePageState(page);
   const key = normaliseUrl(page.url() || url);
   if (!state.snapshot || state.snapshot.url !== key) {
-    const html = snapshotCleanHtml(page);
+    const html = snapshotCleanHtml(page).then((cleaned) =>
+      applyTagFilters(cleaned, options.includeTags, options.excludeTags, (message) => logger.log('warn', `[Scrape] ${message}`)));
     state.snapshot = { url: key, html };
     html.catch(() => {
       if (state.snapshot?.html === html) state.snapshot = undefined;
@@ -307,11 +386,11 @@ async function getCleanHtml(page: Page, url: string): Promise<string> {
  * @param url - The URL to convert
  * @param page - Existing Playwright page instance to use
  */
-export async function convertPageToMarkdown(url: string, page: Page): Promise<string> {
+export async function convertPageToMarkdown(url: string, page: Page, options: ScrapeOptions = {}): Promise<string> {
   try {
     logger.log('info', `[Scrape] Using existing page instance for markdown conversion of ${url}`);
-    const cleanedHtml = await getCleanHtml(page, url);
-    return await parseMarkdown(cleanedHtml, page.url() || url);
+    const cleanedHtml = await getCleanHtml(page, url, options);
+    return await parseMarkdown(cleanedHtml, page.url() || url, { onlyMainContent: options.onlyMainContent });
   } catch (error: any) {
     logger.error(`[Scrape] Error during markdown conversion: ${error.message}`);
     throw error;
@@ -323,20 +402,20 @@ export async function convertPageToMarkdown(url: string, page: Page): Promise<st
  * @param url - The URL to convert
  * @param page - Existing Playwright page instance to use
  */
-export async function convertPageToHTML(url: string, page: Page): Promise<string> {
+export async function convertPageToHTML(url: string, page: Page, options: ScrapeOptions = {}): Promise<string> {
   try {
     logger.log('info', `[Scrape] Using existing page instance for HTML conversion of ${url}`);
-    return await getCleanHtml(page, url);
+    return await getCleanHtml(page, url, options);
   } catch (error: any) {
     logger.error(`[Scrape] Error during HTML conversion: ${error.message}`);
     throw error;
   }
 }
 
-export async function convertPageToText(url: string, page: Page): Promise<string> {
+export async function convertPageToText(url: string, page: Page, options: ScrapeOptions = {}): Promise<string> {
   try {
     logger.log('info', `[Scrape] Using existing page instance for text conversion of ${url}`);
-    await preparePage(page, url);
+    await preparePage(page, url, options);
 
     const text = await page.evaluate(() => {
       const body = document.body;
@@ -356,10 +435,10 @@ export async function convertPageToText(url: string, page: Page): Promise<string
  * @param url - The URL to read
  * @param page - Existing Playwright page instance to use
  */
-export async function convertPageToLinks(url: string, page: Page): Promise<string[]> {
+export async function convertPageToLinks(url: string, page: Page, options: ScrapeOptions = {}): Promise<string[]> {
   try {
     logger.log('info', `[Scrape] Extracting links from ${url}`);
-    await preparePage(page, url);
+    await preparePage(page, url, options);
 
     return await page.evaluate(() => {
       const seen = new Set<string>();
@@ -384,15 +463,17 @@ export async function convertPageToLinks(url: string, page: Page): Promise<strin
  * @param page - Existing Playwright page instance to use
  * @param fullPage - Whether to capture the full scrollable page (true) or just visible viewport (false)
  */
-export async function convertPageToScreenshot(url: string, page: Page, fullPage: boolean = false): Promise<Buffer> {
+export async function convertPageToScreenshot(url: string, page: Page, fullPage: boolean = false, options: ScrapeOptions = {}): Promise<Buffer> {
   try {
     const screenshotType = fullPage ? 'full page' : 'visible viewport';
     logger.log('info', `[Scrape] Taking ${screenshotType} screenshot of ${url}`);
 
-    await gotoWithFallback(page, url, true);
+    await gotoWithFallback(page, url, true, options);
     // Skip the settle wait if another format already waited on this URL.
-    if (ensurePageState(page).readyFor !== normaliseUrl(page.url() || url)) {
-      await waitForPageReady(page);
+    const state = ensurePageState(page);
+    if (state.readyFor !== normaliseUrl(page.url() || url)) {
+      await waitForPageReadyWithOptions(page, options);
+      state.readyFor = normaliseUrl(page.url() || url);
     }
     await page.waitForFunction(
       () => Array.from(document.images).every(img => img.complete),

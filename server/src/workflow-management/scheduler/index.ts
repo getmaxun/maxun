@@ -15,6 +15,7 @@ import { addAirtableUpdateTask, processAirtableUpdates } from "../integrations/a
 import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToScreenshot, convertPageToText } from "../../markdownify/scrape";
 import { executeBrowserAgent } from "../../sdk/browserAgent";
 import { processRobotOutputFormats } from "../../utils/output-post-processor";
+import { getRobotScrapeOptions } from "../../utils/scrapeOptions";
 import { safeDecrypt } from "../../utils/auth";
 import { getInterpretationFailureReason, hasExpectedRobotOutput } from "../../utils/output-validation";
 import { addJob } from '../../storage/graphileWorker';
@@ -348,10 +349,14 @@ async function executeRun(id: string, userId: string) {
         const serializableOutput: any = {};
         const binaryOutput: any = {};
 
-        const SCRAPE_TIMEOUT = 120000;
+        const scrapeOptions = getRobotScrapeOptions(recording);
+
+        // Leave room for a longer navigation timeout and the extra wait.
+
+        const SCRAPE_TIMEOUT = 120000 + Math.max(0, (scrapeOptions.timeout ?? 30000) - 30000) + (scrapeOptions.waitFor ?? 0);
 
         if (formats.includes("screenshot-visible")) {
-          const screenshotPromise = convertPageToScreenshot(url, currentPage, false);
+          const screenshotPromise = convertPageToScreenshot(url, currentPage, false, scrapeOptions);
           const timeoutPromise = new Promise<never>((_, reject) => {
             setTimeout(() => reject(new Error(`Screenshot conversion timed out after ${SCRAPE_TIMEOUT/1000}s`)), SCRAPE_TIMEOUT);
           });
@@ -366,7 +371,7 @@ async function executeRun(id: string, userId: string) {
         }
 
         if (formats.includes("screenshot-fullpage")) {
-          const screenshotPromise = convertPageToScreenshot(url, currentPage, true);
+          const screenshotPromise = convertPageToScreenshot(url, currentPage, true, scrapeOptions);
           const timeoutPromise = new Promise<never>((_, reject) => {
             setTimeout(() => reject(new Error(`Screenshot conversion timed out after ${SCRAPE_TIMEOUT/1000}s`)), SCRAPE_TIMEOUT);
           });
@@ -381,7 +386,7 @@ async function executeRun(id: string, userId: string) {
         }
         
         if (formats.includes("text")) {
-          const textPromise = convertPageToText(url, currentPage);
+          const textPromise = convertPageToText(url, currentPage, scrapeOptions);
           const timeoutPromise = new Promise<never>((_, reject) => {
             setTimeout(() => reject(new Error(`Text conversion timed out after ${SCRAPE_TIMEOUT/1000}s`)), SCRAPE_TIMEOUT);
           });
@@ -391,7 +396,7 @@ async function executeRun(id: string, userId: string) {
 
         if (formats.includes("markdown") || formats.includes("summary")) {
           try {
-            const markdownPromise = convertPageToMarkdown(url, currentPage);
+            const markdownPromise = convertPageToMarkdown(url, currentPage, scrapeOptions);
             const timeoutPromise = new Promise<never>((_, reject) => {
               setTimeout(() => reject(new Error(`Markdown conversion timed out after ${SCRAPE_TIMEOUT/1000}s`)), SCRAPE_TIMEOUT);
             });
@@ -408,7 +413,7 @@ async function executeRun(id: string, userId: string) {
           try {
             if (!markdown) {
               markdown = await Promise.race([
-                convertPageToMarkdown(url, currentPage),
+                convertPageToMarkdown(url, currentPage, scrapeOptions),
                 new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Markdown timed out`)), SCRAPE_TIMEOUT))
               ]);
             }
@@ -429,7 +434,7 @@ async function executeRun(id: string, userId: string) {
         }
 
         if (formats.includes("html")) {
-          const htmlPromise = convertPageToHTML(url, currentPage);
+          const htmlPromise = convertPageToHTML(url, currentPage, scrapeOptions);
           const timeoutPromise = new Promise<never>((_, reject) => {
             setTimeout(() => reject(new Error(`HTML conversion timed out after ${SCRAPE_TIMEOUT/1000}s`)), SCRAPE_TIMEOUT);
           });
@@ -440,7 +445,7 @@ async function executeRun(id: string, userId: string) {
         if (formats.includes('links')) {
           try {
             const links = await Promise.race([
-              convertPageToLinks(url, currentPage),
+              convertPageToLinks(url, currentPage, scrapeOptions),
               new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Links extraction timed out`)), SCRAPE_TIMEOUT))
             ]);
             if (links && links.length > 0) {
@@ -687,6 +692,7 @@ async function executeRun(id: string, userId: string) {
     if (robotType === 'crawl' || robotType === 'search') {
       const processedOutput = await processRobotOutputFormats({
         robotType,
+        scrapeOptions: getRobotScrapeOptions(recording),
         outputFormats,
         categorizedOutput: {
           crawl: categorizedOutput.crawl as Record<string, any>,

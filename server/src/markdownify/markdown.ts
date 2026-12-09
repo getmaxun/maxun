@@ -190,9 +190,18 @@ const CHROME_WIDGET_SELECTOR = [
   ".skiptranslate", ".goog-te-banner-frame", "#goog-gt-tt", "#google_translate_element",
 ].join(",");
 
+export interface ParseMarkdownOptions {
+  /**
+   * Default true: keep only the page's main content (navigation, header,
+   * footer and sidebars are dropped). false converts the whole body.
+   */
+  onlyMainContent?: boolean;
+}
+
 export async function parseMarkdown(
   html: string | null | undefined,
-  baseUrl?: string | null
+  baseUrl?: string | null,
+  options: ParseMarkdownOptions = {}
 ): Promise<string> {
   if (!html) return "";
 
@@ -204,7 +213,7 @@ export async function parseMarkdown(
     codeBoundary: `${codeMarker}-boundary\uE001`,
   }, () => {
     try {
-      const tidiedHtml = tidyHtml(html as string);
+      const tidiedHtml = tidyHtml(html as string, options.onlyMainContent !== false);
       let out = _turndown.turndown(tidiedHtml);
       out = transformOutsideCode(out, (prose) => {
         prose = fixBrokenLinks(prose);
@@ -321,7 +330,7 @@ function unwrapRedirect(href: string): string {
   return href;
 }
 
-function tidyHtml(html: string): string {
+function tidyHtml(html: string, onlyMainContent: boolean = true): string {
   const $ = cheerio.load(html);
 
   $(TECHNICAL_SELECTOR).remove();
@@ -340,12 +349,14 @@ function tidyHtml(html: string): string {
     }
   });
 
-  $(CHROME_LANDMARK_SELECTOR).remove();
-  $("header, footer").each((_i, el) => {
-    if ($(el).parents("article, main, section").length === 0) {
-      $(el).remove();
-    }
-  });
+  if (onlyMainContent) {
+    $(CHROME_LANDMARK_SELECTOR).remove();
+    $("header, footer").each((_i, el) => {
+      if ($(el).parents("article, main, section").length === 0) {
+        $(el).remove();
+      }
+    });
+  }
   $(CHROME_WIDGET_SELECTOR).remove();
 
   const mainSelectors = ["main", "article", "#main-content", "#content", ".main", ".content", ".article", ".post-content", "[role='main']"];
@@ -374,7 +385,9 @@ function tidyHtml(html: string): string {
   const pageHeading = $("h1").first().text().replace(/\s+/g, " ").trim();
   const docTitle = $("title").text().replace(/\s+/g, " ").trim();
 
-  const $content = isolateMainContent($);
+  const $content = onlyMainContent
+    ? isolateMainContent($)
+    : ($("body").length ? $("body") : $.root());
 
   $content.find("button, span, a, div").each((_i, el) => {
     const $el = $(el);

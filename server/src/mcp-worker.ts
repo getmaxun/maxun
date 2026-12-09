@@ -16,6 +16,32 @@ const log = (message: string) => {
 const OUTPUT_FORMATS = ['markdown', 'html', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage'] as const;
 type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
+/**
+ * Per-page scrape options (the server validates them again and rejects
+ * unknown keys). Crawl and search take every option except `mobile`.
+ */
+const PAGE_SCRAPE_OPTIONS_SHAPE = {
+  onlyMainContent: z.boolean().optional().describe("Default true. false keeps navigation, header and footer in the markdown"),
+  waitFor: z.number().int().min(0).max(60000).optional().describe("Extra milliseconds to wait after the page is ready"),
+  waitForSelector: z.string().max(500).optional().describe("CSS selector to wait for before capturing"),
+  timeout: z.number().int().min(1000).max(120000).optional().describe("Navigation timeout in milliseconds (default 30000)"),
+  includeTags: z.array(z.string().max(500)).max(50).optional().describe("CSS selectors: keep only these elements for html/markdown"),
+  excludeTags: z.array(z.string().max(500)).max(50).optional().describe("CSS selectors to remove before html/markdown"),
+  headers: z.record(z.string().max(4096)).optional().describe("Extra HTTP request headers (not Host, Content-Length or Cookie)"),
+  cookies: z.array(z.object({
+    name: z.string(),
+    value: z.string(),
+    domain: z.string().optional(),
+    path: z.string().optional(),
+  })).max(100).optional().describe("Cookies to set; domain defaults to the page's host"),
+  blockAds: z.boolean().optional().describe("Block requests to common ad and tracker hosts"),
+};
+const PAGE_SCRAPE_OPTIONS = z.object(PAGE_SCRAPE_OPTIONS_SHAPE).strict();
+const SCRAPE_OPTIONS = z.object({
+  ...PAGE_SCRAPE_OPTIONS_SHAPE,
+  mobile: z.boolean().optional().describe("Mobile viewport (390x844) and user agent"),
+}).strict();
+
 /** Crawl defaults, matching the SDKs, so callers only send what they change. */
 const CRAWL_DEFAULTS = {
   mode: 'domain',
@@ -212,17 +238,19 @@ class MaxunMCPWorker {
         formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats (default ["markdown"]). "summary" needs an LLM configured.'),
         smart_queries: z.string().optional().describe("Questions to answer from the page content, e.g. 'What is the price of the Pro plan?'. Needs an LLM configured."),
         robot_name: z.string().optional().describe("Name for the robot that is saved for this scrape. Defaults to one derived from the URL."),
+        scrape_options: SCRAPE_OPTIONS.optional().describe("Page options: waits, timeout, include/exclude selectors, headers, cookies, mobile, ad blocking"),
       },
-      async ({ url, formats, smart_queries, robot_name }) => {
+      async ({ url, formats, smart_queries, robot_name, scrape_options }) => {
         try {
           const finalFormats = formats && formats.length ? formats : ['markdown'];
-          const name = robot_name || robotNameFor('Scrape', describeTarget(url), { url, formats: finalFormats, smart_queries });
+          const name = robot_name || robotNameFor('Scrape', describeTarget(url), { url, formats: finalFormats, smart_queries, scrape_options });
           const created = await this.post('/api/sdk/robots', {
             meta: {
               name,
               type: 'scrape',
               url,
               formats: finalFormats,
+              ...(scrape_options ? { scrapeOptions: scrape_options } : {}),
               ...(smart_queries ? { promptInstructions: smart_queries } : {}),
               ...this.llmConfig,
             },
@@ -253,6 +281,7 @@ class MaxunMCPWorker {
         formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats per page (default ["markdown"])'),
         wait: z.boolean().default(true).describe("Wait for the crawl to finish (default true)"),
         robot_name: z.string().optional().describe("Name for the saved crawl robot"),
+        scrape_options: PAGE_SCRAPE_OPTIONS.optional().describe("Options applied to every crawled page: waits, timeout, include/exclude selectors, headers, cookies, ad blocking"),
       },
       async (args) => {
         try {
@@ -266,6 +295,7 @@ class MaxunMCPWorker {
             ...(args.use_sitemap !== undefined ? { useSitemap: args.use_sitemap } : {}),
             ...(args.follow_links !== undefined ? { followLinks: args.follow_links } : {}),
             ...(args.respect_robots !== undefined ? { respectRobots: args.respect_robots } : {}),
+            ...(args.scrape_options ? { scrapeOptions: args.scrape_options } : {}),
           };
           const formats = args.formats && args.formats.length ? args.formats : ['markdown'];
           const name = args.robot_name || robotNameFor('Crawl', describeTarget(args.url), { url: args.url, crawlConfig, formats });
@@ -294,14 +324,16 @@ class MaxunMCPWorker {
         time_range: z.enum(['day', 'week', 'month', 'year']).optional().describe("Only return results from this period"),
         formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats per scraped result in scrape mode (default ["markdown"])'),
         robot_name: z.string().optional().describe("Name for the saved search robot"),
+        scrape_options: PAGE_SCRAPE_OPTIONS.optional().describe("In scrape mode, options applied to every result page: waits, timeout, include/exclude selectors, headers, cookies, ad blocking"),
       },
-      async ({ query, limit, mode, time_range, formats, robot_name }) => {
+      async ({ query, limit, mode, time_range, formats, robot_name, scrape_options }) => {
         try {
           const searchConfig = {
             query,
             mode: mode || 'discover',
             limit: limit ?? 10,
             ...(time_range ? { filters: { timeRange: time_range } } : {}),
+            ...(scrape_options && mode === 'scrape' ? { scrapeOptions: scrape_options } : {}),
           };
           const finalFormats = searchConfig.mode === 'scrape' ? (formats && formats.length ? formats : ['markdown']) : (formats || []);
           const name = robot_name || robotNameFor('Search', query, { searchConfig, formats: finalFormats });
