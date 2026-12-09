@@ -433,6 +433,44 @@
                 "table_selected": "Airtable-Tabelle erfolgreich ausgewählt",
                 "integration_removed": "Airtable-Integration erfolgreich entfernt"
             }
+        },
+        "taskade": {
+          "title": "Mit Taskade integrieren",
+          "descriptions": {
+            "sync_info": "Wenn Sie diese Option aktivieren, wird bei jeder erfolgreichen Ausführung einer Aufgabe durch diesen Roboter jede erfasste Zeile als Aufgabe zu Ihrem Taskade-Projekt hinzugefügt.",
+            "token_help": "Erstellen Sie ein persönliches Zugriffstoken in Taskade unter",
+            "connected": "Erfolgreich mit Taskade verbunden. Sie können nun den Arbeitsbereich und das Projekt auswählen, in die Sie integrieren möchten."
+          },
+          "alerts": {
+            "success": {
+              "title": "Taskade-Projekt erfolgreich integriert",
+              "content": "Jedes Mal, wenn dieser Roboter einen erfolgreichen Lauf erstellt, werden seine erfassten Zeilen als Aufgaben zu Ihrem Projekt {{projectName}} hinzugefügt. Sie können Updates überprüfen",
+              "here": "hier"
+            }
+          },
+          "buttons": {
+            "connect": "Mit Taskade verbinden",
+            "fetch_workspaces": "Taskade Arbeitsbereiche abrufen",
+            "remove_integration": "Integration entfernen",
+            "submit": "Projekt auswählen"
+          },
+          "fields": {
+            "token": "Persönliches Taskade-Zugriffstoken",
+            "select_workspace": "Taskade Arbeitsbereich auswählen",
+            "select_project": "Taskade Projekt auswählen"
+          },
+          "errors": {
+            "connect_error": "Fehler beim Verbinden mit Taskade: {{message}}",
+            "fetch_error": "Fehler beim Abrufen von Taskade-Arbeitsbereichen: {{message}}",
+            "fetch_projects_error": "Fehler beim Abrufen von Taskade-Projekten: {{message}}",
+            "update_error": "Fehler beim Aktualisieren des Taskade-Projekts: {{message}}",
+            "remove_error": "Fehler beim Entfernen der Taskade-Integration: {{message}}"
+          },
+          "notifications": {
+            "connected": "Taskade erfolgreich verbunden",
+            "project_selected": "Taskade-Projekt erfolgreich ausgewählt",
+            "integration_removed": "Taskade-Integration erfolgreich entfernt"
+          }
         }
     },
     "robot_duplication": {

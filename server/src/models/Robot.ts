@@ -61,6 +61,9 @@ interface RobotAttributes {
   airtable_refresh_token?: string | null; 
   schedule?: ScheduleConfig | null;
   airtable_table_id?: string | null;
+  taskade_access_token?: string | null;
+  taskade_project_id?: string | null;
+  taskade_project_name?: string | null;
   webhooks?: WebhookConfig[] | null; 
 }
 
@@ -96,6 +99,9 @@ class Robot extends Model<RobotAttributes, RobotCreationAttributes> implements R
   public airtable_access_token!: string | null; 
   public airtable_refresh_token!: string | null; 
   public airtable_table_id!: string | null; 
+  public taskade_access_token!: string | null;
+  public taskade_project_id!: string | null;
+  public taskade_project_name!: string | null;
   public schedule!: ScheduleConfig | null;
   public webhooks!: WebhookConfig[] | null;
 }
@@ -161,6 +167,18 @@ Robot.init(
     },
     airtable_refresh_token: {
       type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    taskade_access_token: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    taskade_project_id: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    taskade_project_name: {
+      type: DataTypes.STRING,
       allowNull: true,
     },
     schedule: {

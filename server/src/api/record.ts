@@ -14,6 +14,7 @@ import { Page } from "playwright-core";
 import { WorkflowFile } from "maxun-core";
 import { addGoogleSheetUpdateTask, processGoogleSheetUpdates } from "../workflow-management/integrations/gsheet";
 import { addAirtableUpdateTask, processAirtableUpdates } from "../workflow-management/integrations/airtable";
+import { addTaskadeUpdateTask, processTaskadeUpdates } from "../workflow-management/integrations/taskade";
 import { sendWebhook } from "../routes/webhook";
 import { convertPageToHTML, convertPageToLinks, convertPageToMarkdown, convertPageToScreenshot, convertPageToText } from '../markdownify/scrape';
 import { safeDecrypt } from '../utils/auth';
@@ -699,6 +700,12 @@ async function triggerIntegrationUpdates(runId: string, robotMetaId: string): Pr
 
     withTimeout(processGoogleSheetUpdates(), 65000, 'Google Sheets update')
       .catch(err => logger.log('error', `Google Sheets update error: ${err.message}`));
+
+    addTaskadeUpdateTask(runId, { robotId: robotMetaId, runId });
+
+    // No timeout here: the Taskade writer waits between requests to stay inside the API rate limit.
+    processTaskadeUpdates()
+      .catch(err => logger.log('error', `Taskade update error: ${err.message}`));
   } catch (err: any) {
     logger.log('error', `Failed to update integrations for run: ${runId}: ${err.message}`);
   }

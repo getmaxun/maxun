@@ -437,6 +437,44 @@
         "integration_removed": "Airtable inteqrasiyası uğurla silindi",
         "auth_success": "Airtable ilə kimlik uğurla təsdiqləndi"
       }
+    },
+    "taskade": {
+      "title": "Taskade ilə inteqrasiya et",
+      "descriptions": {
+        "sync_info": "Bu seçimi aktivləşdirsəniz, robot hər dəfə tapşırığı uğurla icra etdikdə çıxardığı hər sətir Taskade layihənizə tapşırıq kimi əlavə olunacaq.",
+        "token_help": "Taskade şəxsi giriş tokenini burada yaradın:",
+        "connected": "Taskade ilə uğurla qoşuldu. İndi inteqrasiya üçün iş sahəsini və layihəni seçə bilərsiniz."
+      },
+      "alerts": {
+        "success": {
+          "title": "Taskade layihəsi uğurla inteqrasiya olundu",
+          "content": "Bu robotun hər uğurlu icrasından sonra çıxardığı sətirlər {{projectName}} layihənizə tapşırıq kimi əlavə olunur. Yeniləmələri yoxlaya bilərsiniz",
+          "here": "burada"
+        }
+      },
+      "buttons": {
+        "connect": "Taskade xidmətinə qoşul",
+        "fetch_workspaces": "Taskade iş sahələrini al",
+        "remove_integration": "İnteqrasiyanı sil",
+        "submit": "Layihəni seç"
+      },
+      "fields": {
+        "token": "Taskade şəxsi giriş tokeni",
+        "select_workspace": "Taskade iş sahəsini seç",
+        "select_project": "Taskade layihəsini seç"
+      },
+      "errors": {
+        "connect_error": "Taskade ilə qoşularkən xəta baş verdi: {{message}}",
+        "fetch_error": "Taskade iş sahələrini alarkən xəta baş verdi: {{message}}",
+        "fetch_projects_error": "Taskade layihələrini alarkən xəta baş verdi: {{message}}",
+        "update_error": "Taskade layihəsini yeniləyərkən xəta baş verdi: {{message}}",
+        "remove_error": "Taskade inteqrasiyasını silərkən xəta baş verdi: {{message}}"
+      },
+      "notifications": {
+        "connected": "Taskade ilə uğurla qoşuldu",
+        "project_selected": "Taskade layihəsi uğurla seçildi",
+        "integration_removed": "Taskade inteqrasiyası uğurla silindi"
+      }
     }
   },
   "robot_duplication": {

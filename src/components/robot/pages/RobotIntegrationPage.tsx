@@ -49,7 +49,7 @@ import { RobotConfigPage } from "./RobotConfigPage";
 interface IntegrationProps {
   handleStart: (data: IntegrationSettings) => void;
   robotPath?: string;
-  preSelectedIntegrationType?: "googleSheets" | "airtable" | "webhook" | null;
+  preSelectedIntegrationType?: "googleSheets" | "airtable" | "taskade" | "webhook" | null;
 }
 
 export interface IntegrationSettings {
@@ -59,9 +59,12 @@ export interface IntegrationSettings {
   airtableBaseName?: string;
   airtableTableName?: string;
   airtableTableId?: string;
+  taskadeWorkspaceId?: string;
+  taskadeProjectId?: string;
+  taskadeProjectName?: string;
   webhooks?: WebhookConfig[];
   data: string;
-  integrationType: "googleSheets" | "airtable" | "webhook";
+  integrationType: "googleSheets" | "airtable" | "taskade" | "webhook";
 }
 
 export const RobotIntegrationPage = ({
@@ -82,7 +85,7 @@ export const RobotIntegrationPage = ({
     : null;
 
   const integrationType = integrateIndex !== -1 && integrateIndex + 1 < pathSegments.length
-    ? pathSegments[integrateIndex + 1] as "googleSheets" | "airtable" | "webhook"
+    ? pathSegments[integrateIndex + 1] as "googleSheets" | "airtable" | "taskade" | "webhook"
     : preSelectedIntegrationType || null;
 
   const [settings, setSettings] = useState<IntegrationSettings>({
@@ -92,6 +95,9 @@ export const RobotIntegrationPage = ({
     airtableBaseName: "",
     airtableTableName: "",
     airtableTableId: "",
+    taskadeWorkspaceId: "",
+    taskadeProjectId: "",
+    taskadeProjectName: "",
     webhooks: [],
     data: "",
     integrationType: integrationType || "airtable",
@@ -100,6 +106,9 @@ export const RobotIntegrationPage = ({
   const [spreadsheets, setSpreadsheets] = useState<{ id: string; name: string }[]>([]);
   const [airtableBases, setAirtableBases] = useState<{ id: string; name: string }[]>([]);
   const [airtableTables, setAirtableTables] = useState<{ id: string; name: string }[]>([]);
+  const [taskadeToken, setTaskadeToken] = useState("");
+  const [taskadeWorkspaces, setTaskadeWorkspaces] = useState<{ id: string; name: string }[]>([]);
+  const [taskadeProjects, setTaskadeProjects] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -125,7 +134,7 @@ export const RobotIntegrationPage = ({
 
   const [recording, setRecording] = useState<any>(null);
   const [selectedIntegrationType, setSelectedIntegrationType] = useState<
-    "googleSheets" | "airtable" | "webhook" | null
+    "googleSheets" | "airtable" | "taskade" | "webhook" | null
   >(integrationType);
 
   const isScrapeRobot = recording?.recording_meta?.type === "scrape";
@@ -483,6 +492,119 @@ export const RobotIntegrationPage = ({
     }
   };
 
+  const connectTaskade = async () => {
+    try {
+      setLoading(true);
+      await axios.post(`${apiUrl}/auth/taskade/connect`, {
+        robotId: recordingId,
+        token: taskadeToken,
+      }, { withCredentials: true });
+      setTaskadeToken("");
+      if (recordingId) {
+        const updatedRecording = await getStoredRecording(recordingId);
+        setRecording(updatedRecording);
+      }
+      notify("success", t("integration_settings.taskade.notifications.connected"));
+      setLoading(false);
+    } catch (error: any) {
+      setLoading(false);
+      console.error("Error connecting Taskade:", error);
+      notify("error", t("integration_settings.taskade.errors.connect_error", {
+        message: error.response?.data?.message || error.message,
+      }));
+    }
+  };
+
+  const fetchTaskadeWorkspaces = async () => {
+    try {
+      setLoading(true);
+      const response = await axios.get(`${apiUrl}/auth/taskade/workspaces?robotId=${recordingId}`, { withCredentials: true });
+      setTaskadeWorkspaces(response.data);
+      setLoading(false);
+    } catch (error: any) {
+      setLoading(false);
+      console.error("Error fetching Taskade workspaces:", error);
+      notify("error", t("integration_settings.taskade.errors.fetch_error", {
+        message: error.response?.data?.message || error.message,
+      }));
+    }
+  };
+
+  const handleTaskadeWorkspaceSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const workspaceId = e.target.value;
+    setSettings((prevSettings) => ({ ...prevSettings, taskadeWorkspaceId: workspaceId, taskadeProjectId: "", taskadeProjectName: "" }));
+    setTaskadeProjects([]);
+    try {
+      setLoading(true);
+      const response = await axios.get(
+        `${apiUrl}/auth/taskade/projects?robotId=${recordingId}&workspaceId=${encodeURIComponent(workspaceId)}`,
+        { withCredentials: true }
+      );
+      setTaskadeProjects(response.data);
+      setLoading(false);
+    } catch (error: any) {
+      setLoading(false);
+      console.error("Error fetching Taskade projects:", error);
+      notify("error", t("integration_settings.taskade.errors.fetch_projects_error", {
+        message: error.response?.data?.message || error.message,
+      }));
+    }
+  };
+
+  const handleTaskadeProjectSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedProject = taskadeProjects.find((project) => project.id === e.target.value);
+    if (selectedProject) {
+      setSettings((prevSettings) => ({ ...prevSettings, taskadeProjectId: selectedProject.id, taskadeProjectName: selectedProject.name }));
+    }
+  };
+
+  const updateTaskadeProject = async () => {
+    try {
+      setLoading(true);
+      await axios.post(`${apiUrl}/auth/taskade/update`, {
+        robotId: recordingId,
+        projectId: settings.taskadeProjectId,
+        projectName: settings.taskadeProjectName,
+      }, { withCredentials: true });
+      if (recordingId) {
+        const updatedRecording = await getStoredRecording(recordingId);
+        setRecording(updatedRecording);
+      }
+      setRerenderRobots(true);
+      notify("success", t("integration_settings.taskade.notifications.project_selected"));
+      setLoading(false);
+    } catch (error: any) {
+      setLoading(false);
+      console.error("Error updating Taskade project:", error);
+      notify("error", t("integration_settings.taskade.errors.update_error", {
+        message: error.response?.data?.message || error.message,
+      }));
+    }
+  };
+
+  const removeTaskadeIntegration = async () => {
+    try {
+      setLoading(true);
+      await axios.post(`${apiUrl}/auth/taskade/remove`, { robotId: recordingId }, { withCredentials: true });
+      setTaskadeWorkspaces([]);
+      setTaskadeProjects([]);
+      setSettings({ ...settings, taskadeWorkspaceId: "", taskadeProjectId: "", taskadeProjectName: "" });
+      if (recordingId) {
+        const updatedRecording = await getStoredRecording(recordingId);
+        setRecording(updatedRecording);
+      }
+      setRerenderRobots(true);
+      notify("success", t("integration_settings.taskade.notifications.integration_removed"));
+      setLoading(false);
+    } catch (error: any) {
+      setLoading(false);
+      console.error("Error removing Taskade integration:", error);
+      notify("error", t("integration_settings.taskade.errors.remove_error", {
+        message: error.response?.data?.message || error.message,
+      }));
+    }
+  };
+
   const renderGoogleSheetsIntegration = () => (
     <>
       <Typography variant="h6">
@@ -605,12 +727,94 @@ export const RobotIntegrationPage = ({
     </>
   );
 
+  const renderTaskadeIntegration = () => (
+    <>
+      <Typography variant="h6">
+        {t("integration_settings.taskade.title")}
+      </Typography>
+      {recording?.taskade_project_id ? (
+        <>
+          <Alert severity="info" sx={{ marginTop: "10px", border: "1px solid #ff00c3" }}>
+            <AlertTitle>{t("integration_settings.taskade.alerts.success.title")}</AlertTitle>
+            {t("integration_settings.taskade.alerts.success.content", { projectName: recording.taskade_project_name })}
+            <a href={`https://www.taskade.com/d/${recording.taskade_project_id}`} target="_blank" rel="noreferrer" style={{ marginLeft: "4px", fontWeight: "bold" }}>
+              {t("integration_settings.taskade.alerts.success.here")}
+            </a>
+          </Alert>
+          <Button variant="outlined" color="error" onClick={removeTaskadeIntegration} style={{ marginTop: "15px" }} disabled={loading}>
+            {loading ? <CircularProgress size={24} /> : t("integration_settings.taskade.buttons.remove_integration")}
+          </Button>
+        </>
+      ) : (
+        <>
+          {!recording?.taskade_access_token ? (
+            <>
+              <p>{t("integration_settings.taskade.descriptions.sync_info")}</p>
+              <TextField
+                sx={{ marginBottom: "15px" }}
+                type="password"
+                label={t("integration_settings.taskade.fields.token")}
+                value={taskadeToken}
+                onChange={(e) => setTaskadeToken(e.target.value)}
+                helperText={
+                  <>
+                    {t("integration_settings.taskade.descriptions.token_help")}{" "}
+                    <a href="https://www.taskade.com/settings/api" target="_blank" rel="noreferrer" style={{ color: "#ff00c3" }}>
+                      taskade.com/settings/api
+                    </a>
+                  </>
+                }
+                autoComplete="off"
+                fullWidth
+              />
+              <Button variant="contained" color="primary" onClick={connectTaskade} disabled={!taskadeToken.trim() || loading}>
+                {loading ? <CircularProgress size={24} /> : t("integration_settings.taskade.buttons.connect")}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Typography sx={{ margin: "20px 0px 30px 0px" }}>
+                {t("integration_settings.taskade.descriptions.connected")}
+              </Typography>
+              {loading ? (
+                <CircularProgress sx={{ marginBottom: "15px" }} />
+              ) : taskadeWorkspaces.length === 0 ? (
+                <Box sx={{ display: "flex", gap: "15px", alignItems: "center", marginBottom: "20px" }}>
+                  <Button variant="outlined" color="primary" onClick={fetchTaskadeWorkspaces} disabled={loading}>
+                    {t("integration_settings.taskade.buttons.fetch_workspaces")}
+                  </Button>
+                  <Button variant="outlined" color="error" onClick={removeTaskadeIntegration} disabled={loading}>
+                    {t("integration_settings.taskade.buttons.remove_integration")}
+                  </Button>
+                </Box>
+              ) : (
+                <>
+                  <TextField sx={{ marginBottom: "15px" }} select label={t("integration_settings.taskade.fields.select_workspace")} required value={settings.taskadeWorkspaceId} onChange={handleTaskadeWorkspaceSelect} fullWidth>
+                    {taskadeWorkspaces.map((workspace) => (<MenuItem key={workspace.id} value={workspace.id}>{workspace.name}</MenuItem>))}
+                  </TextField>
+                  <TextField sx={{ marginBottom: "15px" }} select label={t("integration_settings.taskade.fields.select_project")} required value={settings.taskadeProjectId} onChange={handleTaskadeProjectSelect} disabled={!settings.taskadeWorkspaceId} fullWidth>
+                    {taskadeProjects.map((project) => (<MenuItem key={project.id} value={project.id}>{project.name}</MenuItem>))}
+                  </TextField>
+                  <Button variant="contained" color="primary" onClick={updateTaskadeProject} style={{ marginTop: "10px" }} disabled={!settings.taskadeProjectId || loading}>
+                    {t("integration_settings.taskade.buttons.submit")}
+                  </Button>
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+
   const getIntegrationTitle = () => {
     switch (selectedIntegrationType) {
       case "googleSheets":
         return "Google Sheets Integration";
       case "airtable":
         return "Airtable Integration";
+      case "taskade":
+        return "Taskade Integration";
       case "webhook":
         return "Webhook Integration";
       default:
@@ -785,6 +989,33 @@ export const RobotIntegrationPage = ({
                 </Button>
               )}
 
+              {!isScrapeRobot && (
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    if (!recordingId) return;
+                    setSelectedIntegrationType("taskade");
+                    setSettings({ ...settings, integrationType: "taskade" });
+                    const basePath = robotPath === "prebuilt-robots" ? "/prebuilt-robots" : "/robots";
+                    navigate(`${basePath}/${recordingId}/integrate/taskade`);
+                  }}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    background: "white",
+                    color: "#ff00c3",
+                  }}
+                >
+                  <img
+                    src="/svg/taskade.svg"
+                    alt="Taskade"
+                    style={{ margin: "6px" }}
+                  />
+                  Taskade
+                </Button>
+              )}
+
 
               <Button variant="outlined" onClick={() => {
                 if (!recordingId) return;
@@ -858,6 +1089,10 @@ export const RobotIntegrationPage = ({
 
           {(selectedIntegrationType === "airtable" || integrationType === "airtable") && (
             <>{renderAirtableIntegration()}</>
+          )}
+
+          {(selectedIntegrationType === "taskade" || integrationType === "taskade") && (
+            <>{renderTaskadeIntegration()}</>
           )}
 
           {(selectedIntegrationType === "webhook" || integrationType === "webhook") && (
