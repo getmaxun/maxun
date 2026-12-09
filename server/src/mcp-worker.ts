@@ -250,6 +250,9 @@ class MaxunMCPWorker {
         use_sitemap: z.boolean().optional().describe("Discover pages from sitemap.xml (default true)"),
         follow_links: z.boolean().optional().describe("Discover pages by following links (default true)"),
         respect_robots: z.boolean().optional().describe("Obey robots.txt (default true)"),
+        allow_external_links: z.boolean().optional().describe("Also follow links to other domains, still bounded by limit and max_depth (default false)"),
+        ignore_query_parameters: z.boolean().optional().describe("Treat URLs that differ only in their query string as the same page (default false)"),
+        concurrency: z.number().int().min(1).max(10).optional().describe("Pages processed in parallel, 1-10 (default 3)"),
         formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats per page (default ["markdown"])'),
         wait: z.boolean().default(true).describe("Wait for the crawl to finish (default true)"),
         robot_name: z.string().optional().describe("Name for the saved crawl robot"),
@@ -266,6 +269,9 @@ class MaxunMCPWorker {
             ...(args.use_sitemap !== undefined ? { useSitemap: args.use_sitemap } : {}),
             ...(args.follow_links !== undefined ? { followLinks: args.follow_links } : {}),
             ...(args.respect_robots !== undefined ? { respectRobots: args.respect_robots } : {}),
+            ...(args.allow_external_links !== undefined ? { allowExternalLinks: args.allow_external_links } : {}),
+            ...(args.ignore_query_parameters !== undefined ? { ignoreQueryParameters: args.ignore_query_parameters } : {}),
+            ...(args.concurrency !== undefined ? { concurrency: args.concurrency } : {}),
           };
           const formats = args.formats && args.formats.length ? args.formats : ['markdown'];
           const name = args.robot_name || robotNameFor('Crawl', describeTarget(args.url), { url: args.url, crawlConfig, formats });

@@ -36,6 +36,7 @@ import { validateNavigationUrl } from '../utils/navigation-guard';
 import { normalizeDocumentMimeType } from '../utils/document/documentFile';
 import { validateRequiredLlmConfig, formatsRequireLlm, readLlmConfig } from '../utils/llm-config-validation';
 import { findPreviousSuccessfulRun, serializeCapturedText } from '../utils/run-comparison';
+import { validateCrawlOptions, validateWorkflowCrawlOptions } from '../utils/crawl-options';
 
 export const router = Router();
 
@@ -443,6 +444,13 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
     let workflow: any[] = Array.isArray(incomingWorkflow)
       ? JSON.parse(JSON.stringify(incomingWorkflow))
       : (Array.isArray(robot.recording?.workflow) ? [...robot.recording.workflow] : []);
+
+    if (Array.isArray(incomingWorkflow)) {
+      const crawlOptionsError = validateWorkflowCrawlOptions(workflow, false);
+      if (crawlOptionsError) {
+        return res.status(400).json({ error: crawlOptionsError });
+      }
+    }
 
     if (targetUrl) {
       if (robot.recording_meta?.type === 'scrape') {
@@ -1955,6 +1963,12 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
       return res.status(400).json({ error: 'URL and crawl configuration are required.' });
     }
 
+    const crawlOptions = validateCrawlOptions(crawlConfig, 'crawlConfig', false);
+    if (!crawlOptions.ok) {
+      return res.status(400).json({ error: crawlOptions.error });
+    }
+    const validatedCrawlConfig = crawlOptions.value;
+
     if (!req.user) {
       return res.status(401).send({ error: 'Unauthorized' });
     }
@@ -2026,7 +2040,7 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
               { action: 'flag', args: ['generated'] },
               {
                 action: 'crawl',
-                args: [crawlConfig],
+                args: [validatedCrawlConfig],
                 name: 'Crawl'
               }
             ]
@@ -2069,7 +2083,7 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
       robotName: robotName,
       url: normalizedUrl,
       robotType: 'crawl',
-      crawlConfig: crawlConfig,
+      crawlConfig: validatedCrawlConfig,
       robot_meta: sanitizedCrawl.recording_meta,
       recording: sanitizedCrawl.recording,
     });

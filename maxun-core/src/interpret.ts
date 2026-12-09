@@ -11,7 +11,7 @@ import { HEAVY_RENDER_FORMATS } from './types/formats';
 
 import { operators, meta } from './types/logic';
 import { arrayToObject } from './utils/utils';
-import Concurrency from './utils/concurrency';
+import Concurrency, { clampPageConcurrency } from './utils/concurrency';
 import Preprocessor from './preprocessor';
 import log, { Level } from './utils/logger';
 
@@ -1155,6 +1155,12 @@ export default class Interpreter extends EventEmitter {
         useSitemap: boolean;
         followLinks: boolean;
         respectRobots: boolean;
+        /** Follow links to other sites (still bounded by limit/maxDepth, robots.txt and the browser's navigation guard). */
+        allowExternalLinks?: boolean;
+        /** URLs that differ only in their query string are one page. */
+        ignoreQueryParameters?: boolean;
+        /** Pages processed in parallel, 1..10 (default 3). */
+        concurrency?: number;
       }) => {
         if (this.isAborted) {
           this.log('Workflow aborted, stopping crawl', Level.WARN);
@@ -1194,6 +1200,54 @@ export default class Interpreter extends EventEmitter {
             crawlDelay: null
           };
 
+          const parseRobotsContent = (robotsContent: string): RobotRules => {
+            const rules: RobotRules = { disallowedPaths: [], allowedPaths: [], crawlDelay: null };
+            const lines = robotsContent.split('\n');
+            let isRelevantUserAgent = false;
+            let foundSpecificUserAgent = false;
+
+            for (const line of lines) {
+              const trimmedLine = line.trim().toLowerCase();
+
+              if (trimmedLine.startsWith('#') || trimmedLine === '') {
+                continue;
+              }
+
+              const colonIndex = line.indexOf(':');
+              if (colonIndex === -1) continue;
+
+              const directive = line.substring(0, colonIndex).trim().toLowerCase();
+              const value = line.substring(colonIndex + 1).trim();
+
+              if (directive === 'user-agent') {
+                const agent = value.toLowerCase();
+                if (agent === '*' && !foundSpecificUserAgent) {
+                  isRelevantUserAgent = true;
+                } else if (agent.includes('bot') || agent.includes('crawler') || agent.includes('spider')) {
+                  isRelevantUserAgent = true;
+                  foundSpecificUserAgent = true;
+                } else {
+                  if (!foundSpecificUserAgent) {
+                    isRelevantUserAgent = false;
+                  }
+                }
+              } else if (isRelevantUserAgent) {
+                if (directive === 'disallow' && value) {
+                  rules.disallowedPaths.push(value);
+                } else if (directive === 'allow' && value) {
+                  rules.allowedPaths.push(value);
+                } else if (directive === 'crawl-delay' && value) {
+                  const delay = parseFloat(value);
+                  if (!isNaN(delay) && delay > 0) {
+                    rules.crawlDelay = delay * 1000;
+                  }
+                }
+              }
+            }
+
+            return rules;
+          };
+
           if (crawlConfig.respectRobots) {
             this.log('Fetching robots.txt...', Level.LOG);
             try {
@@ -1218,49 +1272,7 @@ export default class Interpreter extends EventEmitter {
               }, robotsUrl);
 
               if (robotsContent) {
-                const lines = robotsContent.split('\n');
-                let isRelevantUserAgent = false;
-                let foundSpecificUserAgent = false;
-
-                for (const line of lines) {
-                  const trimmedLine = line.trim().toLowerCase();
-
-                  if (trimmedLine.startsWith('#') || trimmedLine === '') {
-                    continue;
-                  }
-
-                  const colonIndex = line.indexOf(':');
-                  if (colonIndex === -1) continue;
-
-                  const directive = line.substring(0, colonIndex).trim().toLowerCase();
-                  const value = line.substring(colonIndex + 1).trim();
-
-                  if (directive === 'user-agent') {
-                    const agent = value.toLowerCase();
-                    if (agent === '*' && !foundSpecificUserAgent) {
-                      isRelevantUserAgent = true;
-                    } else if (agent.includes('bot') || agent.includes('crawler') || agent.includes('spider')) {
-                      isRelevantUserAgent = true;
-                      foundSpecificUserAgent = true;
-                    } else {
-                      if (!foundSpecificUserAgent) {
-                        isRelevantUserAgent = false;
-                      }
-                    }
-                  } else if (isRelevantUserAgent) {
-                    if (directive === 'disallow' && value) {
-                      robotRules.disallowedPaths.push(value);
-                    } else if (directive === 'allow' && value) {
-                      robotRules.allowedPaths.push(value);
-                    } else if (directive === 'crawl-delay' && value) {
-                      const delay = parseFloat(value);
-                      if (!isNaN(delay) && delay > 0) {
-                        robotRules.crawlDelay = delay * 1000;
-                      }
-                    }
-                  }
-                }
-
+                robotRules = parseRobotsContent(robotsContent);
                 this.log(`Robots.txt parsed: ${robotRules.disallowedPaths.length} disallowed paths, ${robotRules.allowedPaths.length} allowed paths, crawl-delay: ${robotRules.crawlDelay || 'none'}`, Level.LOG);
               } else {
                 this.log('No robots.txt found or not accessible, proceeding without restrictions', Level.WARN);
@@ -1270,14 +1282,27 @@ export default class Interpreter extends EventEmitter {
             }
           }
 
-          const isUrlAllowedByRobots = (url: string): boolean => {
-            if (!crawlConfig.respectRobots) return true;
+          const allowExternalLinks = crawlConfig.allowExternalLinks === true;
+          const ignoreQueryParameters = crawlConfig.ignoreQueryParameters === true;
 
+          const isBaseOrigin = (url: string): boolean => {
+            try { return new URL(url).origin === parsedBase.origin; } catch { return false; }
+          };
+
+          // The start page's robots.txt applies to its own origin; other origins
+          // (subdomains, external links) are checked against their own robots.txt
+          // right before they are visited (see robotsRulesFor).
+          const isUrlAllowedByRobots = (url: string): boolean => {
+            if (!crawlConfig.respectRobots || !isBaseOrigin(url)) return true;
+            return isAllowedByRules(robotRules, url);
+          };
+
+          const isAllowedByRules = (rules: RobotRules, url: string): boolean => {
             try {
               const urlObj = new URL(url);
               const pathname = urlObj.pathname;
 
-              for (const allowedPath of robotRules.allowedPaths) {
+              for (const allowedPath of rules.allowedPaths) {
                 if (allowedPath === pathname || pathname.startsWith(allowedPath)) {
                   return true;
                 }
@@ -1289,7 +1314,7 @@ export default class Interpreter extends EventEmitter {
                 }
               }
 
-              for (const disallowedPath of robotRules.disallowedPaths) {
+              for (const disallowedPath of rules.disallowedPaths) {
                 if (disallowedPath === '/') {
                   return false;
                 }
@@ -1320,7 +1345,10 @@ export default class Interpreter extends EventEmitter {
             try {
               const urlObj = new URL(url);
 
-              if (crawlConfig.mode === 'domain') {
+              if (allowExternalLinks) {
+                // Scope (mode) is dropped for discovered links; the other filters still apply.
+                if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') return false;
+              } else if (crawlConfig.mode === 'domain') {
                 if (urlObj.hostname !== baseDomain) return false;
               } else if (crawlConfig.mode === 'subdomain') {
                 if (!urlObj.hostname.endsWith(baseDomain) && urlObj.hostname !== baseDomain) return false;
@@ -1359,10 +1387,11 @@ export default class Interpreter extends EventEmitter {
           };
 
           const normalizeUrl = (url: string): string => {
-            return url.replace(/#.*$/, '').replace(/\/$/, '');
+            const withoutHash = url.replace(/#.*$/, '');
+            return (ignoreQueryParameters ? withoutHash.replace(/\?.*$/, '') : withoutHash).replace(/\/$/, '');
           };
 
-          const extractLinksFromPage = async (): Promise<string[]> => {
+          const extractLinksFromPage = async (page: Page): Promise<string[]> => {
             try {
               await page.waitForLoadState(this.getNavigationWaitStrategy(), { timeout: 15000 }).catch(() => {});
               await new Promise(resolve => setTimeout(resolve, 1000));
@@ -1390,7 +1419,7 @@ export default class Interpreter extends EventEmitter {
             }
           };
 
-          const scrapePageContent = async (url: string) => {
+          const scrapePageContent = async (page: Page, url: string) => {
             const pageData = await page.evaluate(() => {
               const getMeta = (name: string) => {
                 const meta = document.querySelector(`meta[name="${name}"], meta[property="${name}"]`);
@@ -1583,51 +1612,97 @@ export default class Interpreter extends EventEmitter {
             });
           };
 
-          while (crawlQueue.length > 0 && crawlResults.length < crawlConfig.limit) {
-            if (this.isAborted) {
-              this.log('Workflow aborted during crawl', Level.WARN);
-              break;
+          const concurrency = clampPageConcurrency(crawlConfig.concurrency);
+          const limit = Math.max(0, Math.floor(Number(crawlConfig.limit) || 0));
+
+          // robots.txt of origins other than the start page's, fetched once per origin.
+          const robotsByOrigin = new Map<string, Promise<RobotRules | null>>();
+          const robotsRulesFor = (origin: string, workerPage: Page): Promise<RobotRules | null> => {
+            if (origin === parsedBase.origin) return Promise.resolve(robotRules);
+            let pending = robotsByOrigin.get(origin);
+            if (!pending) {
+              // Loaded through the browser page so the context's navigation guard applies.
+              pending = workerPage.goto(`${origin}/robots.txt`, { waitUntil: 'domcontentloaded', timeout: 10000 })
+                .then(async (response) => (response && response.ok() ? parseRobotsContent(await response.text()) : null))
+                .catch(() => null);
+              robotsByOrigin.set(origin, pending);
             }
+            return pending;
+          };
 
-            const { url, depth } = crawlQueue.shift()!;
-            processedCount++;
+          // Crawl-delay is enforced per host: requests to one host are spaced by its
+          // delay however many workers run; the first request to a host is not delayed.
+          const nextRequestAt = new Map<string, number>();
+          const waitForCrawlDelay = async (host: string, delayMs: number | null) => {
+            if (!delayMs) return;
+            const now = Date.now();
+            const slot = nextRequestAt.has(host) ? Math.max(now, nextRequestAt.get(host)!) : now;
+            nextRequestAt.set(host, slot + delayMs);
+            if (slot > now) {
+              this.log(`Applying crawl delay for ${host}: ${slot - now}ms`, Level.LOG);
+              await new Promise(resolve => setTimeout(resolve, slot - now));
+            }
+          };
 
-            this.log(`[${crawlResults.length + 1}/${crawlConfig.limit}] Crawling (depth ${depth}): ${url}`, Level.LOG);
+          // Results are stored by dispatch (breadth-first queue) order, not completion
+          // order, so the output is stable whatever the concurrency.
+          const resultSlots: any[] = [];
+          const flushResults = () => {
+            crawlResults.length = 0;
+            for (const r of resultSlots) if (r) crawlResults.push(r);
+          };
+          let persistChain: Promise<void> = Promise.resolve();
+          const persistOrdered = () => {
+            persistChain = persistChain.then(async () => {
+              flushResults();
+              await persistCrawlProgress();
+            }).catch(() => {});
+            return persistChain;
+          };
 
+          /** Crawls one page into `resultSlots[slot]`; false when the page was skipped. */
+          const crawlOne = async (workerPage: Page, url: string, depth: number, slot: number): Promise<boolean> => {
+            this.log(`[${slot + 1}/${limit}] Crawling (depth ${depth}): ${url}`, Level.LOG);
             try {
-              if (robotRules.crawlDelay && crawlResults.length > 0) {
-                this.log(`Applying crawl delay: ${robotRules.crawlDelay}ms`, Level.LOG);
-                await new Promise(resolve => setTimeout(resolve, robotRules.crawlDelay!));
+              let delayMs = crawlConfig.respectRobots ? robotRules.crawlDelay : null;
+              if (crawlConfig.respectRobots && !isBaseOrigin(url)) {
+                const rules = await robotsRulesFor(new URL(url).origin, workerPage);
+                if (rules && !isAllowedByRules(rules, url)) {
+                  // Not a crawled page: the slot is given back (see worker).
+                  this.log(`Skipping ${url}: disallowed by ${new URL(url).origin}/robots.txt`, Level.LOG);
+                  return false;
+                }
+                delayMs = rules ? rules.crawlDelay : null;
               }
+              await waitForCrawlDelay(new URL(url).host, delayMs);
 
-              await page.goto(url, {
+              await workerPage.goto(url, {
                 waitUntil: this.getNavigationWaitStrategy(),
                 timeout: 30000
               }).catch((err) => {
                 throw new Error(`Navigation failed: ${err.message}`);
               });
 
-              await this.waitForPageReady(page, currentWorkflow || []);
-              await this.dismissOverlays(page);
+              await this.waitForPageReady(workerPage, currentWorkflow || []);
+              await this.dismissOverlays(workerPage);
 
-              const pageResult = await scrapePageContent(url);
+              const pageResult = await scrapePageContent(workerPage, url);
               pageResult.metadata.depth = depth;
-              crawlResults.push(pageResult);
 
               // Screenshots are taken here instead of 2N after every crawl (#1105).
               Object.assign(
                 pageResult,
-                await this.captureScreenshotsForCurrentPage(page, 'crawl', crawlResults.length),
+                await this.captureScreenshotsForCurrentPage(workerPage, 'crawl', slot + 1),
               );
-              // Persist after the screenshot keys are attached, so the delta this call sends
-              // already includes screenshotVisible/screenshotFullpage for this page instead of
-              // silently dropping them (this per-page delta is never re-sent once persisted).
-              await persistCrawlProgress();
+              resultSlots[slot] = pageResult;
+              // Persist after the screenshot keys are attached, so the delta already
+              // includes screenshotVisible/screenshotFullpage for this page.
+              await persistOrdered();
 
               this.log(`✓ Scraped ${url} (${pageResult.wordCount} words, depth ${depth})`, Level.LOG);
 
               if (crawlConfig.followLinks && depth < crawlConfig.maxDepth) {
-                const newLinks = await extractLinksFromPage();
+                const newLinks = await extractLinksFromPage(workerPage);
                 let addedCount = 0;
 
                 for (const link of newLinks) {
@@ -1644,12 +1719,12 @@ export default class Interpreter extends EventEmitter {
 
                 if (addedCount > 0) {
                   this.log(`Added ${addedCount} new URLs to queue at depth ${depth + 1}`, Level.LOG);
+                  notify();
                 }
               }
-
             } catch (error: any) {
               this.log(`Failed to crawl ${url}: ${error.message}`, Level.WARN);
-              crawlResults.push({
+              resultSlots[slot] = {
                 metadata: {
                   url: url,
                   sourceURL: url,
@@ -1657,10 +1732,75 @@ export default class Interpreter extends EventEmitter {
                 },
                 error: error.message,
                 scrapedAt: new Date().toISOString()
-              });
-              await persistCrawlProgress();
+              };
+              await persistOrdered();
             }
+            return true;
+          };
+
+          // Bounded parallelism: workers share the queue and visited set. A page is
+          // claimed (slot reserved) before it is visited, so exactly `limit` pages are
+          // processed at most. A worker that finds the queue empty waits while others
+          // are still running, since they may discover more links.
+          let claimed = 0;
+          let nextSlot = 0;
+          let inFlight = 0;
+          let wake: (() => void) | null = null;
+          const notify = () => { const w = wake; wake = null; if (w) w(); };
+          const extraPages: Page[] = [];
+
+          const worker = async (workerPage: Page) => {
+            while (true) {
+              if (this.isAborted) {
+                this.log('Workflow aborted during crawl', Level.WARN);
+                return;
+              }
+              if (claimed >= limit) return;
+              if (crawlQueue.length === 0) {
+                if (inFlight === 0) return;
+                await new Promise<void>(resolve => {
+                  const prev = wake;
+                  wake = () => { if (prev) prev(); resolve(); };
+                });
+                continue;
+              }
+              const { url, depth } = crawlQueue.shift()!;
+              const slot = nextSlot++;
+              claimed++;
+              inFlight++;
+              processedCount++;
+              try {
+                if (!(await crawlOne(workerPage, url, depth, slot))) claimed--;
+              } catch {
+                claimed--;
+              } finally {
+                inFlight--;
+                notify();
+              }
+            }
+          };
+
+          try {
+            const workerCount = Math.max(1, Math.min(concurrency, limit || 1));
+            const workerPages: Page[] = [page];
+            for (let i = 1; i < workerCount; i++) {
+              try {
+                const extra = await page.context().newPage();
+                extraPages.push(extra);
+                workerPages.push(extra);
+              } catch (error: any) {
+                this.log(`Could not open an extra crawl page: ${error.message}`, Level.WARN);
+                break;
+              }
+            }
+            this.log(`Crawling with concurrency ${workerPages.length}`, Level.LOG);
+            await Promise.all(workerPages.map(p => worker(p)));
+          } finally {
+            await Promise.all(extraPages.map(p => p.close().catch(() => {})));
           }
+
+          await persistChain;
+          flushResults();
 
           this.log(`Crawl completed: ${crawlResults.length} pages scraped (${processedCount} URLs processed, ${visitedUrls.size} URLs discovered)`, Level.LOG);
 

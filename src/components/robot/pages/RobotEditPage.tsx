@@ -23,6 +23,7 @@ import { getStoredRecording, updateRecording, replaceDocumentFile } from "../../
 import { WhereWhatPair } from "maxun-core";
 import { RobotConfigPage } from "./RobotConfigPage";
 import { useNavigate, useLocation } from "react-router-dom";
+import { ConcurrencyField, CRAWL_CONCURRENCY_DEFAULT } from './CrawlOptionsFields';
 import {
   DEFAULT_OUTPUT_FORMATS,
   OUTPUT_FORMAT_LABELS,
@@ -212,6 +213,9 @@ interface CrawlConfig {
   excludePaths?: string[];
   includePaths?: string[];
   respectRobots?: boolean;
+  allowExternalLinks?: boolean;
+  ignoreQueryParameters?: boolean;
+  concurrency?: number;
 }
 
 interface SearchConfig {
@@ -1089,6 +1093,13 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               helperText="Skip URLs matching these paths (comma-separated)"
             />
 
+            <ConcurrencyField
+              size="medium"
+              value={crawlConfig.concurrency ?? CRAWL_CONCURRENCY_DEFAULT}
+              onChange={(value) => setCrawlConfig((prev) => ({ ...prev, concurrency: value }))}
+              sx={{ mb: 2 }}
+            />
+
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
               <FormControlLabel
                 control={
@@ -1116,6 +1127,24 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
                   />
                 }
                 label="Respect robots.txt"
+              />
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={crawlConfig.allowExternalLinks ?? false}
+                    onChange={(e) => setCrawlConfig((prev) => ({ ...prev, allowExternalLinks: e.target.checked || undefined }))}
+                  />
+                }
+                label="Allow external links (follow links to other domains)"
+              />
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={crawlConfig.ignoreQueryParameters ?? false}
+                    onChange={(e) => setCrawlConfig((prev) => ({ ...prev, ignoreQueryParameters: e.target.checked || undefined }))}
+                  />
+                }
+                label="Ignore query parameters (URLs differing only in ?query are one page)"
               />
             </Box>
           </Box>

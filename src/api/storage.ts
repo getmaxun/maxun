@@ -429,6 +429,9 @@ export const createCrawlRobot = async (
     useSitemap: boolean;
     followLinks: boolean;
     respectRobots: boolean;
+    allowExternalLinks?: boolean;
+    ignoreQueryParameters?: boolean;
+    concurrency?: number;
   },
   formats: string[] = ['markdown'],
   promptLlmProvider?: 'anthropic' | 'openai' | 'ollama',
