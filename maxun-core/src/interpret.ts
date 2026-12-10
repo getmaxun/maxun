@@ -691,28 +691,42 @@ export default class Interpreter extends EventEmitter {
   private async applyScrapeOptionsToPage(page: Page, opts: PageScrapeOptions, targetUrl: string): Promise<() => Promise<void>> {
     const restores: Array<() => Promise<void>> = [];
 
-    if (opts.headers && Object.keys(opts.headers).length > 0) {
-      try {
-        await page.setExtraHTTPHeaders(opts.headers);
-        restores.push(() => page.setExtraHTTPHeaders({}));
-      } catch (err: any) {
-        this.log(`Custom headers could not be set: ${err?.message}`, Level.WARN);
+    // Cookies this action sets, keyed name|domain|path, with the cookie each one
+    // replaced (null when none). Used to undo them afterwards and to avoid
+    // re-setting a cookie the server has since rotated.
+    const cookieTracker = new Map<string, any | null>();
+    this.scrapeCookieTrackers.set(page, cookieTracker);
+    restores.push(async () => {
+      if (this.scrapeCookieTrackers.get(page) === cookieTracker) this.scrapeCookieTrackers.delete(page);
+      const context = page.context();
+      for (const [key, original] of cookieTracker) {
+        const [name, domain, path] = key.split('|');
+        await context.clearCookies({ name, domain, path }).catch(() => {});
+        if (original) await context.addCookies([original]).catch(() => {});
       }
-    }
+    });
 
     await this.addScrapeCookies(page, opts, targetUrl);
 
-    if (opts.blockAds) {
+    const headers = opts.headers && Object.keys(opts.headers).length > 0 ? opts.headers : undefined;
+    if (headers || opts.blockAds) {
+      // Headers are added per request through a route rather than
+      // page.setExtraHTTPHeaders, which replaces (and cannot read back) any
+      // headers the page already had; unrouting leaves those untouched.
       const handler = (route: any) => {
-        let host = '';
-        try { host = new URL(route.request().url()).hostname; } catch {}
-        return host && isAdHost(host) ? route.abort('blockedbyclient').catch(() => {}) : route.fallback().catch(() => {});
+        const request = route.request();
+        if (opts.blockAds) {
+          let host = '';
+          try { host = new URL(request.url()).hostname; } catch {}
+          if (host && isAdHost(host)) return route.abort('blockedbyclient').catch(() => {});
+        }
+        return route.fallback(headers ? { headers: { ...request.headers(), ...headers } } : undefined).catch(() => {});
       };
       try {
         await page.route('**/*', handler);
         restores.push(() => page.unroute('**/*', handler));
       } catch (err: any) {
-        this.log(`Ad blocking could not be enabled: ${err?.message}`, Level.WARN);
+        this.log(`Custom headers / ad blocking could not be enabled: ${err?.message}`, Level.WARN);
       }
     }
 
@@ -723,16 +737,32 @@ export default class Interpreter extends EventEmitter {
     };
   }
 
-  /** Adds the scrape options' cookies to the page's context; domain defaults to the target URL's host. */
+  /** Cookie bookkeeping for the crawl / search currently running on each page. */
+  private scrapeCookieTrackers = new WeakMap<Page, Map<string, any | null>>();
+
+  /**
+   * Adds the scrape options' cookies to the page's context; domain defaults to
+   * the target URL's host. Within one crawl / search a cookie is set only once
+   * per name, domain and path, so a value the server issued since is kept.
+   */
   private async addScrapeCookies(page: Page, opts: PageScrapeOptions, targetUrl: string): Promise<void> {
     if (!opts.cookies || opts.cookies.length === 0) return;
+    const tracker = this.scrapeCookieTrackers.get(page);
     let host = '';
     try { host = new URL(targetUrl).hostname; } catch {}
     for (const cookie of opts.cookies) {
       const domain = cookie.domain || host;
       if (!domain) continue;
+      const path = cookie.path || '/';
+      const key = `${cookie.name}|${domain}|${path}`;
+      if (tracker?.has(key)) continue;
       try {
-        await page.context().addCookies([{ name: cookie.name, value: cookie.value, domain, path: cookie.path || '/' }]);
+        if (tracker) {
+          const existing = (await page.context().cookies())
+            .find(c => c.name === cookie.name && c.domain === domain && c.path === path);
+          tracker.set(key, existing ?? null);
+        }
+        await page.context().addCookies([{ name: cookie.name, value: cookie.value, domain, path }]);
       } catch (err: any) {
         this.log(`Cookie "${cookie.name}" could not be set: ${err?.message}`, Level.WARN);
       }
