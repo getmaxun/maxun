@@ -8,7 +8,7 @@
     </div>
     あらゆるウェブサイトを構造化された API に
 </h3>
-<p align="center"><a href="./README.md">English</a> | <a href="./README.zh-CN.md">简体中文</a> | <b>日本語</b></p>
+<p align="center"><a href="./README.md">English</a> | <a href="./README.zh-CN.md">简体中文</a> | <a href="./README.zh-TW.md">繁體中文</a> | <b>日本語</b></p>
 
 <p align="center">
 リアルタイムのウェブスクレイピング、クローリング、検索、モニタリング、AI によるデータ抽出のためのオープンソースのウェブデータプラットフォームです。
