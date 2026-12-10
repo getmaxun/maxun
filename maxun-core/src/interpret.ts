@@ -71,6 +71,7 @@ interface TrackedScrapeCookie {
 /** Page methods that never navigate, so they keep a recorded goto URL valid. */
 const PASSIVE_PAGE_METHODS = new Set([
   'goto', 'waitForLoadState', 'waitForTimeout', 'waitForSelector', 'waitForFunction', 'screenshot',
+  'setExtraHTTPHeaders', 'setViewportSize', 'setDefaultTimeout', 'setDefaultNavigationTimeout',
 ]);
 
 /**
@@ -2362,7 +2363,10 @@ export default class Interpreter extends EventEmitter {
       if (step.action in wawActions) {
         // Engine actions that can move the main page (search, paginated
         // scrapeList, script, ...) make the recorded goto URL stale too.
-        if (!PASSIVE_ENGINE_ACTIONS.has(String(step.action))) this.lastGotoUrl.delete(page);
+        // scrapeList only navigates when it paginates.
+        const firstArg = Array.isArray(step.args) ? step.args[0] : step.args;
+        const nonNavigatingScrapeList = step.action === 'scrapeList' && !(firstArg as any)?.pagination;
+        if (!PASSIVE_ENGINE_ACTIONS.has(String(step.action)) && !nonNavigatingScrapeList) this.lastGotoUrl.delete(page);
         // "Arrayifying" here should not be needed (TS + syntax checker - only arrays; but why not)
         const params = !step.args || Array.isArray(step.args) ? step.args : [step.args];
         if (step.action === 'screenshot') {
