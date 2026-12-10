@@ -1200,18 +1200,19 @@ export default class Interpreter extends EventEmitter {
             crawlDelay: null
           };
 
+          // RFC 9309: a group is one or more consecutive `User-agent` lines followed by
+          // its rules. The crawler sends a browser user agent with no product token of
+          // its own, so only the `*` groups apply (all of them, merged). Text after `#`
+          // is a comment, also inline (`Disallow: /admin # internal`).
           const parseRobotsContent = (robotsContent: string): RobotRules => {
             const rules: RobotRules = { disallowedPaths: [], allowedPaths: [], crawlDelay: null };
-            const lines = robotsContent.split('\n');
-            let isRelevantUserAgent = false;
-            let foundSpecificUserAgent = false;
+            let groupApplies = false;
+            let inAgentLines = false;
 
-            for (const line of lines) {
-              const trimmedLine = line.trim().toLowerCase();
-
-              if (trimmedLine.startsWith('#') || trimmedLine === '') {
-                continue;
-              }
+            for (const rawLine of robotsContent.split(/\r?\n|\r/)) {
+              const hashIndex = rawLine.indexOf('#');
+              const line = (hashIndex === -1 ? rawLine : rawLine.substring(0, hashIndex)).trim();
+              if (line === '') continue;
 
               const colonIndex = line.indexOf(':');
               if (colonIndex === -1) continue;
@@ -1220,27 +1221,22 @@ export default class Interpreter extends EventEmitter {
               const value = line.substring(colonIndex + 1).trim();
 
               if (directive === 'user-agent') {
-                const agent = value.toLowerCase();
-                if (agent === '*' && !foundSpecificUserAgent) {
-                  isRelevantUserAgent = true;
-                } else if (agent.includes('bot') || agent.includes('crawler') || agent.includes('spider')) {
-                  isRelevantUserAgent = true;
-                  foundSpecificUserAgent = true;
-                } else {
-                  if (!foundSpecificUserAgent) {
-                    isRelevantUserAgent = false;
-                  }
-                }
-              } else if (isRelevantUserAgent) {
-                if (directive === 'disallow' && value) {
-                  rules.disallowedPaths.push(value);
-                } else if (directive === 'allow' && value) {
-                  rules.allowedPaths.push(value);
-                } else if (directive === 'crawl-delay' && value) {
-                  const delay = parseFloat(value);
-                  if (!isNaN(delay) && delay > 0) {
-                    rules.crawlDelay = delay * 1000;
-                  }
+                if (!inAgentLines) groupApplies = false; // a new group starts
+                inAgentLines = true;
+                if (value === '*') groupApplies = true;
+                continue;
+              }
+              inAgentLines = false;
+              if (!groupApplies) continue;
+
+              if (directive === 'disallow' && value) {
+                rules.disallowedPaths.push(value);
+              } else if (directive === 'allow' && value) {
+                rules.allowedPaths.push(value);
+              } else if (directive === 'crawl-delay' && value) {
+                const delay = parseFloat(value);
+                if (!isNaN(delay) && delay > 0) {
+                  rules.crawlDelay = delay * 1000;
                 }
               }
             }
@@ -1300,7 +1296,8 @@ export default class Interpreter extends EventEmitter {
           const isAllowedByRules = (rules: RobotRules, url: string): boolean => {
             try {
               const urlObj = new URL(url);
-              const pathname = urlObj.pathname;
+              // Rules match the path plus query (RFC 9309), e.g. `Disallow: /search?private=1`.
+              const pathname = urlObj.pathname + urlObj.search;
 
               // Most specific (longest) matching rule wins; an Allow wins a tie, so a
               // broad `Allow: /` no longer overrides a narrower `Disallow: /private`.
@@ -1640,7 +1637,10 @@ export default class Interpreter extends EventEmitter {
             nextRequestAt.set(host, slot + delayMs);
             if (slot > now) {
               this.log(`Applying crawl delay for ${host}: ${slot - now}ms`, Level.LOG);
-              await new Promise(resolve => setTimeout(resolve, slot - now));
+              // Waited in short steps so an abort ends the wait early.
+              while (!this.isAborted && Date.now() < slot) {
+                await new Promise(resolve => setTimeout(resolve, Math.min(250, slot - Date.now())));
+              }
             }
           };
 
@@ -1682,6 +1682,7 @@ export default class Interpreter extends EventEmitter {
                 delayMs = rules ? rules.crawlDelay : null;
               }
               await waitForCrawlDelay(new URL(url).host, delayMs);
+              if (this.isAborted) return false;
 
               await workerPage.goto(url, {
                 waitUntil: this.getNavigationWaitStrategy(),
