@@ -133,7 +133,7 @@
 ## 快速開始
 
 ### 開始使用
-最簡單、最快速的方式是使用託管版本：https://app.maxun.dev。
+最簡單、最快速的方式是使用託管版本：[https://app.maxun.dev](https://app.maxun.dev)。
 
 ### 安裝
 Maxun 可以在本機執行，使用或不使用 Docker 皆可
