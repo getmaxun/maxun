@@ -130,6 +130,10 @@ export function hasExpectedRobotOutput(
     const results = (categorizedOutput.search as any)?.['Search Results']?.results;
     if (!Array.isArray(results) || results.length === 0) return false;
 
+    // Discover mode returns url/title/description/position only, never format
+    // fields, so a format override must not fail a successful discovery.
+    if ((categorizedOutput.search as any)?.['Search Results']?.mode !== 'scrape') return true;
+
     return results.some((result: any) => {
       if (result.error) return false;
       for (const field of requestedFields) {

@@ -307,7 +307,8 @@ async function executeRun(id: string, userId: string) {
     if (recording.recording_meta.type === 'scrape') {
       logger.log('info', `Executing scrape robot for scheduled run ${id}`);
 
-      const rawFormats = run.interpreterSettings?.formats || recording.recording_meta.formats;
+      const overrideFormats = run.interpreterSettings?.formats;
+      const rawFormats = Array.isArray(overrideFormats) && overrideFormats.length > 0 ? overrideFormats : recording.recording_meta.formats;
       const formats = rawFormats && rawFormats.length > 0 ? rawFormats : ['markdown'];
 
       await run.update({

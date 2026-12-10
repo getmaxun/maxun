@@ -241,7 +241,8 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       if (recording.recording_meta.type === 'scrape') {
         logger.log('info', `Executing scrape robot for run ${data.runId}`);
 
-        const rawFormats = run.interpreterSettings?.formats || recording.recording_meta.formats;
+        const overrideFormats = run.interpreterSettings?.formats;
+        const rawFormats = Array.isArray(overrideFormats) && overrideFormats.length > 0 ? overrideFormats : recording.recording_meta.formats;
         const formats = rawFormats && rawFormats.length > 0 ? rawFormats : ['markdown'];
 
         await run.update({ status: 'running', log: `Converting page to ${formats.join(', ')}` });
