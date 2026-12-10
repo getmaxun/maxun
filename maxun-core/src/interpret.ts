@@ -73,6 +73,14 @@ const PASSIVE_PAGE_METHODS = new Set([
   'goto', 'waitForLoadState', 'waitForTimeout', 'waitForSelector', 'waitForFunction', 'screenshot',
 ]);
 
+/**
+ * Engine actions that leave the main page where it is. crawl is included: it
+ * seeds from the recorded goto URL itself, and a later crawl may do the same.
+ */
+const PASSIVE_ENGINE_ACTIONS = new Set([
+  'screenshot', 'enqueueLinks', 'scrape', 'scrapeSchema', 'scrapeListAuto', 'scroll', 'flag', 'crawl',
+]);
+
 export default class Interpreter extends EventEmitter {
   private workflow: Workflow;
 
@@ -2352,6 +2360,9 @@ export default class Interpreter extends EventEmitter {
       }
 
       if (step.action in wawActions) {
+        // Engine actions that can move the main page (search, paginated
+        // scrapeList, script, ...) make the recorded goto URL stale too.
+        if (!PASSIVE_ENGINE_ACTIONS.has(String(step.action))) this.lastGotoUrl.delete(page);
         // "Arrayifying" here should not be needed (TS + syntax checker - only arrays; but why not)
         const params = !step.args || Array.isArray(step.args) ? step.args : [step.args];
         if (step.action === 'screenshot') {
