@@ -1096,7 +1096,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
             <ConcurrencyField
               size="medium"
               value={crawlConfig.concurrency ?? CRAWL_CONCURRENCY_DEFAULT}
-              onChange={(value) => setCrawlConfig((prev) => ({ ...prev, concurrency: value }))}
+              onChange={(value) => setCrawlConfig((prev) => ({ ...prev, concurrency: value === CRAWL_CONCURRENCY_DEFAULT ? undefined : value }))}
               sx={{ mb: 2 }}
             />
 

@@ -1302,38 +1302,27 @@ export default class Interpreter extends EventEmitter {
               const urlObj = new URL(url);
               const pathname = urlObj.pathname;
 
-              for (const allowedPath of rules.allowedPaths) {
-                if (allowedPath === pathname || pathname.startsWith(allowedPath)) {
-                  return true;
+              // Most specific (longest) matching rule wins; an Allow wins a tie, so a
+              // broad `Allow: /` no longer overrides a narrower `Disallow: /private`.
+              const matches = (rule: string): boolean => {
+                if (!rule) return false;
+                if (rule === pathname || pathname.startsWith(rule)) return true;
+                if (rule.includes('*')) {
+                  const regex = new RegExp('^' + rule.replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+                  if (regex.test(pathname)) return true;
                 }
-                if (allowedPath.includes('*')) {
-                  const regex = new RegExp('^' + allowedPath.replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
-                  if (regex.test(pathname)) {
-                    return true;
-                  }
+                if (rule.endsWith('$')) {
+                  const pattern = rule.slice(0, -1);
+                  if (pathname === pattern || pathname.endsWith(pattern)) return true;
                 }
-              }
+                return false;
+              };
+              const longestMatch = (rulesList: string[]): number =>
+                rulesList.reduce((best, rule) => (matches(rule) ? Math.max(best, rule.length) : best), -1);
 
-              for (const disallowedPath of rules.disallowedPaths) {
-                if (disallowedPath === '/') {
-                  return false;
-                }
-                if (pathname.startsWith(disallowedPath)) {
-                  return false;
-                }
-                if (disallowedPath.includes('*')) {
-                  const regex = new RegExp('^' + disallowedPath.replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
-                  if (regex.test(pathname)) {
-                    return false;
-                  }
-                }
-                if (disallowedPath.endsWith('$')) {
-                  const pattern = disallowedPath.slice(0, -1);
-                  if (pathname === pattern || pathname.endsWith(pattern)) {
-                    return false;
-                  }
-                }
-              }
+              const allowLen = longestMatch(rules.allowedPaths);
+              const disallowLen = longestMatch(rules.disallowedPaths);
+              if (disallowLen > allowLen) return false;
 
               return true;
             } catch (error: any) {
@@ -1645,11 +1634,18 @@ export default class Interpreter extends EventEmitter {
           };
 
           // Results are stored by dispatch (breadth-first queue) order, not completion
-          // order, so the output is stable whatever the concurrency.
+          // order, so the output is stable whatever the concurrency. Only the settled
+          // prefix (up to the first slot still in flight) is published: the consumer
+          // persists each snapshot as an append-only delta, so a page must never be
+          // emitted ahead of an earlier, still-running slot.
+          const SKIPPED_SLOT = Symbol('skipped');
           const resultSlots: any[] = [];
           const flushResults = () => {
             crawlResults.length = 0;
-            for (const r of resultSlots) if (r) crawlResults.push(r);
+            for (const r of resultSlots) {
+              if (r === undefined) break;
+              if (r !== SKIPPED_SLOT) crawlResults.push(r);
+            }
           };
           let persistChain: Promise<void> = Promise.resolve();
           const persistOrdered = () => {
@@ -1745,6 +1741,7 @@ export default class Interpreter extends EventEmitter {
           let claimed = 0;
           let nextSlot = 0;
           let inFlight = 0;
+          const inFlightByDepth = new Map<number, number>();
           let wake: (() => void) | null = null;
           const notify = () => { const w = wake; wake = null; if (w) w(); };
           const extraPages: Page[] = [];
@@ -1756,7 +1753,13 @@ export default class Interpreter extends EventEmitter {
                 return;
               }
               if (claimed >= limit) return;
-              if (crawlQueue.length === 0) {
+              // Depth barrier: the queue is breadth-first, so the head is only dispatched
+              // once no shallower page is still in flight. Otherwise a deeper page could
+              // claim a URL (visitedUrls) that a slower shallower page would reach at a
+              // smaller depth, leaving it unable to expand within maxDepth.
+              const headBlocked = crawlQueue.length > 0 &&
+                [...inFlightByDepth].some(([d, n]) => n > 0 && d < crawlQueue[0].depth);
+              if (crawlQueue.length === 0 || headBlocked) {
                 if (inFlight === 0) return;
                 await new Promise<void>(resolve => {
                   const prev = wake;
@@ -1768,13 +1771,20 @@ export default class Interpreter extends EventEmitter {
               const slot = nextSlot++;
               claimed++;
               inFlight++;
+              inFlightByDepth.set(depth, (inFlightByDepth.get(depth) || 0) + 1);
               processedCount++;
               try {
-                if (!(await crawlOne(workerPage, url, depth, slot))) claimed--;
+                if (!(await crawlOne(workerPage, url, depth, slot))) {
+                  claimed--;
+                  resultSlots[slot] = SKIPPED_SLOT;
+                  persistOrdered();
+                }
               } catch {
                 claimed--;
+                resultSlots[slot] = SKIPPED_SLOT;
               } finally {
                 inFlight--;
+                inFlightByDepth.set(depth, inFlightByDepth.get(depth)! - 1);
                 notify();
               }
             }
