@@ -1209,7 +1209,9 @@ export default class Interpreter extends EventEmitter {
             let groupApplies = false;
             let inAgentLines = false;
 
-            for (const rawLine of robotsContent.split(/\r?\n|\r/)) {
+            // A leading UTF-8 BOM is ignored; only the first 500 KiB are parsed (RFC 9309 §2.5).
+            const content = robotsContent.replace(/^\uFEFF/, '').slice(0, 500 * 1024);
+            for (const rawLine of content.split(/\r?\n|\r/)) {
               const hashIndex = rawLine.indexOf('#');
               const line = (hashIndex === -1 ? rawLine : rawLine.substring(0, hashIndex)).trim();
               if (line === '') continue;
@@ -1226,6 +1228,9 @@ export default class Interpreter extends EventEmitter {
                 if (value === '*') groupApplies = true;
                 continue;
               }
+              // Only rule records end the user-agent lines of a group; other records
+              // (Sitemap, Host, unknown) neither end nor split a group (RFC 9309 §2.2.4).
+              if (directive !== 'allow' && directive !== 'disallow' && directive !== 'crawl-delay') continue;
               inAgentLines = false;
               if (!groupApplies) continue;
 
@@ -1235,7 +1240,7 @@ export default class Interpreter extends EventEmitter {
                 rules.allowedPaths.push(value);
               } else if (directive === 'crawl-delay' && value) {
                 const delay = parseFloat(value);
-                if (!isNaN(delay) && delay > 0) {
+                if (Number.isFinite(delay) && delay > 0 && Number.isFinite(delay * 1000)) {
                   rules.crawlDelay = delay * 1000;
                 }
               }
@@ -1297,7 +1302,11 @@ export default class Interpreter extends EventEmitter {
             try {
               const urlObj = new URL(url);
               // Rules match the path plus query (RFC 9309), e.g. `Disallow: /search?private=1`.
-              const pathname = urlObj.pathname + urlObj.search;
+              // Percent-escapes are compared case-insensitively and rules written with
+              // raw non-ASCII characters match their encoded form in the URL.
+              const normalizeEscapes = (value: string): string =>
+                value.replace(/%[0-9a-fA-F]{2}/g, (m) => m.toUpperCase());
+              const pathname = normalizeEscapes(urlObj.pathname + urlObj.search);
 
               // Most specific (longest) matching rule wins; an Allow wins a tie, so a
               // broad `Allow: /` no longer overrides a narrower `Disallow: /private`.
@@ -1305,8 +1314,14 @@ export default class Interpreter extends EventEmitter {
               // characters and a trailing `$` anchors the end. Matched without
               // RegExp (no escaping pitfalls, no catastrophic backtracking): the
               // classic greedy wildcard scan, O(rule * path) worst case.
-              const matches = (rule: string): boolean => {
-                if (!rule) return false;
+              const matches = (rawRule: string): boolean => {
+                if (!rawRule) return false;
+                let rule: string;
+                try {
+                  rule = normalizeEscapes(rawRule.replace(/[^\x00-\x7F]+/g, (c) => encodeURIComponent(c)));
+                } catch {
+                  rule = rawRule;
+                }
                 const anchored = rule.endsWith('$');
                 const pat = anchored ? rule.slice(0, -1) : rule;
                 let p = 0, s = 0, star = -1, mark = 0;
@@ -1348,7 +1363,7 @@ export default class Interpreter extends EventEmitter {
               } else if (crawlConfig.mode === 'domain') {
                 if (urlObj.hostname !== baseDomain) return false;
               } else if (crawlConfig.mode === 'subdomain') {
-                if (!urlObj.hostname.endsWith(baseDomain) && urlObj.hostname !== baseDomain) return false;
+                if (!urlObj.hostname.endsWith(`.${baseDomain}`) && urlObj.hostname !== baseDomain) return false;
               } else if (crawlConfig.mode === 'path') {
                 if (urlObj.hostname !== baseDomain || !urlObj.pathname.startsWith(parsedBase.pathname)) return false;
               }
@@ -1631,7 +1646,7 @@ export default class Interpreter extends EventEmitter {
           // delay however many workers run; the first request to a host is not delayed.
           const nextRequestAt = new Map<string, number>();
           const waitForCrawlDelay = async (host: string, delayMs: number | null) => {
-            if (!delayMs) return;
+            if (!delayMs || !Number.isFinite(delayMs) || delayMs <= 0) return;
             const now = Date.now();
             const slot = nextRequestAt.has(host) ? Math.max(now, nextRequestAt.get(host)!) : now;
             nextRequestAt.set(host, slot + delayMs);
@@ -1690,6 +1705,31 @@ export default class Interpreter extends EventEmitter {
               }).catch((err) => {
                 throw new Error(`Navigation failed: ${err.message}`);
               });
+
+              // A redirect can land on a disallowed path or another origin, whose own
+              // robots.txt applies there.
+              if (crawlConfig.respectRobots) {
+                const finalUrl = workerPage.url();
+                let finalOrigin: string | null = null;
+                try { finalOrigin = new URL(finalUrl).origin; } catch { /* about:blank etc. */ }
+                if (finalOrigin && finalUrl !== url) {
+                  const cached = finalOrigin === parsedBase.origin || robotsByOrigin.has(finalOrigin);
+                  const finalRules = await robotsRulesFor(finalOrigin, workerPage);
+                  if (finalRules && !isAllowedByRules(finalRules, finalUrl)) {
+                    this.log(`Skipping ${url}: redirected to ${finalUrl}, disallowed by ${finalOrigin}/robots.txt`, Level.LOG);
+                    return false;
+                  }
+                  // Fetching that robots.txt navigated this page away: load the page again.
+                  if (!cached) {
+                    await workerPage.goto(finalUrl, {
+                      waitUntil: this.getNavigationWaitStrategy(),
+                      timeout: 30000
+                    }).catch((err) => {
+                      throw new Error(`Navigation failed: ${err.message}`);
+                    });
+                  }
+                }
+              }
 
               await this.waitForPageReady(workerPage, currentWorkflow || []);
               await this.dismissOverlays(workerPage);
