@@ -1315,7 +1315,7 @@ export default class Interpreter extends EventEmitter {
                 let p = 0, s = 0, star = -1, mark = 0;
                 while (s < pathname.length) {
                   if (p === pat.length && !anchored) return true;
-                  if (p < pat.length && pat[p] !== '*' && (pat[p] === '?' || pat[p] === pathname[s])) {
+                  if (p < pat.length && pat[p] !== '*' && pat[p] === pathname[s]) {
                     p++; s++;
                   } else if (p < pat.length && pat[p] === '*') {
                     star = p++; mark = s;
