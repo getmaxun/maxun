@@ -200,6 +200,9 @@ export const validateScrapeOptions = (
       if (typeof value !== 'string' || value.length > L.headerValueMaxLength || /[\r\n]/.test(value)) {
         return fail(`${field}.headers.${name} must be a single-line string of at most ${L.headerValueMaxLength} characters`, `${field}.headers`);
       }
+      if (Object.keys(headers).some(existing => existing.toLowerCase() === name.toLowerCase())) {
+        return fail(`${field}.headers sets ${name} more than once (header names are case-insensitive)`, `${field}.headers`);
+      }
       headers[name] = value;
     }
     if (entries.length) out.headers = headers;
@@ -369,6 +372,20 @@ export const getWorkflowPageScrapeOptions = (workflow: any, actionName: 'crawl' 
  * The scrape options of a robot: `recording_meta.scrapeOptions` for scrape
  * robots, the crawl / search action config for crawl and search robots.
  */
+/**
+ * Time budget for one scrape-robot format conversion. 120s covers the default
+ * run (30s navigation timeout); a longer `timeout` is added once per possible
+ * sequential navigation (goto, fallback goto, 5xx retry), plus a full
+ * `waitForSelector` wait (it uses the same timeout) and `waitFor`.
+ */
+export const scrapeTimeoutBudget = (options: ScrapeOptions): number => {
+  const timeout = options.timeout ?? 30000;
+  return 120000
+    + 3 * Math.max(0, timeout - 30000)
+    + (options.waitForSelector ? timeout : 0)
+    + (options.waitFor ?? 0);
+};
+
 export const getRobotScrapeOptions = (robot: any): ScrapeOptions => {
   const type = robot?.recording_meta?.type;
   if (type === 'scrape') return readScrapeOptions(robot?.recording_meta?.scrapeOptions, 'scrape');

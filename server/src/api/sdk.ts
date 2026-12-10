@@ -205,7 +205,9 @@ router.post("/sdk/robots", requireAPIKey, async (req: AuthenticatedRequest, res:
             if (!validated.ok) return res.status(400).json(validationErrorBody(validated));
             scrapeOptions = validated.value;
         }
-        if (type === 'crawl' || type === 'search') {
+        // Checked for every workflow (the helper only looks at crawl / search
+        // actions), so a missing or different meta.type cannot skip it.
+        {
             const validatedWorkflow = validateWorkflowScrapeOptions(enrichedWorkflow, { unknownKeys: 'reject' });
             if (!validatedWorkflow.ok) return res.status(400).json(validationErrorBody(validatedWorkflow));
             enrichedWorkflow = validatedWorkflow.value;

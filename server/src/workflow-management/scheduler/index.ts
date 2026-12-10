@@ -15,7 +15,7 @@ import { addAirtableUpdateTask, processAirtableUpdates } from "../integrations/a
 import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToScreenshot, convertPageToText } from "../../markdownify/scrape";
 import { executeBrowserAgent } from "../../sdk/browserAgent";
 import { processRobotOutputFormats } from "../../utils/output-post-processor";
-import { getRobotScrapeOptions } from "../../utils/scrapeOptions";
+import { getRobotScrapeOptions, scrapeTimeoutBudget } from "../../utils/scrapeOptions";
 import { safeDecrypt } from "../../utils/auth";
 import { getInterpretationFailureReason, hasExpectedRobotOutput } from "../../utils/output-validation";
 import { addJob } from '../../storage/graphileWorker';
@@ -353,7 +353,7 @@ async function executeRun(id: string, userId: string) {
 
         // Leave room for a longer navigation timeout and the extra wait.
 
-        const SCRAPE_TIMEOUT = 120000 + Math.max(0, (scrapeOptions.timeout ?? 30000) - 30000) + (scrapeOptions.waitFor ?? 0);
+        const SCRAPE_TIMEOUT = scrapeTimeoutBudget(scrapeOptions);
 
         if (formats.includes("screenshot-visible")) {
           const screenshotPromise = convertPageToScreenshot(url, currentPage, false, scrapeOptions);

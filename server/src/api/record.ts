@@ -21,7 +21,7 @@ import { mintInternalSocketToken } from '../socket-connection/socketAuth';
 import { executeBrowserAgent } from '../sdk/browserAgent';
 import { OutputFormats } from '../constants/output-formats';
 import { processRobotOutputFormats } from '../utils/output-post-processor';
-import { getRobotScrapeOptions } from '../utils/scrapeOptions';
+import { getRobotScrapeOptions, scrapeTimeoutBudget } from '../utils/scrapeOptions';
 import { addJob } from '../storage/graphileWorker';
 import { QUEUE_NAMES } from '../task-runner';
 import { computeNextRun, buildCronExpression, ScheduleValidationError } from '../utils/schedule';
@@ -806,7 +806,7 @@ async function executeRun(id: string, userId: string) {
 
                 // Leave room for a longer navigation timeout and the extra wait.
 
-                const SCRAPE_TIMEOUT = 120000 + Math.max(0, (scrapeOptions.timeout ?? 30000) - 30000) + (scrapeOptions.waitFor ?? 0);
+                const SCRAPE_TIMEOUT = scrapeTimeoutBudget(scrapeOptions);
 
                 if (formats.includes("screenshot-visible")) {
                     try {

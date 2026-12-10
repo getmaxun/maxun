@@ -340,6 +340,24 @@ class MaxunMCPWorker {
 
           // Search robots are not de-duplicated by the server, so reuse by name here.
           let robotId = await this.findRobotIdByName(name);
+          if (robotId) {
+            // Execution uses the stored config, so refuse to reuse a robot whose
+            // page options differ from the ones asked for here.
+            const existing = await this.makeApiRequest(`/api/sdk/robots/${robotId}`);
+            const storedAction = (existing?.data?.recording?.workflow || [])
+              .flatMap((pair: any) => pair?.what || [])
+              .find((action: any) => action?.action === 'search');
+            // Sorted keys; empty lists / objects dropped, as the server drops them when storing.
+            const isEmpty = (v: any) => v === undefined || (Array.isArray(v) ? v.length === 0 : v && typeof v === 'object' && Object.keys(v).length === 0);
+            const sortDeep = (v: any): any => Array.isArray(v) ? v.map(sortDeep)
+              : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter(k => !isEmpty(v[k])).map(k => [k, sortDeep(v[k])])) : v;
+            const norm = (v: any) => (v == null || isEmpty(v) ? null : sortDeep(v));
+            const same = (a: any, b: any) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+            if (!same(storedAction?.args?.[0]?.scrapeOptions, (searchConfig as any).scrapeOptions)) {
+              return errorResult('Error searching the web', new Error(
+                `A search robot named "${name}" already exists with different scrape options. Use a different robot_name.`));
+            }
+          }
           if (!robotId) {
             const created = await this.post('/api/sdk/search', {
               name,

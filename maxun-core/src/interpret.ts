@@ -679,6 +679,9 @@ export default class Interpreter extends EventEmitter {
    */
   private static readonly PAGE_READY_TIMEOUT_MS = 15000;
 
+  /** Last URL a workflow `goto` step asked each page to load (before redirects). */
+  private lastGotoUrl = new WeakMap<Page, string>();
+
   /**
    * Applies request-level scrape options (headers, cookies, ad blocking) to a
    * page before it navigates. Returns a function that undoes the page-level
@@ -758,9 +761,10 @@ export default class Interpreter extends EventEmitter {
         const select = (root: ParentNode, sel: string): Element[] => {
           try { return Array.from(root.querySelectorAll(sel)); } catch { invalid.push(sel); return []; }
         };
-        const clone = document.documentElement.cloneNode(true) as Element;
+        // Clone the whole document so selectors can also match <html> itself.
+        const clone = document.cloneNode(true) as Document;
         for (const sel of exclude) select(clone, sel).forEach(el => el.remove());
-        if (include.length === 0) return { html: clone.outerHTML, invalid, empty: false };
+        if (include.length === 0) return { html: clone.documentElement?.outerHTML ?? '', invalid, empty: false };
         const matched = new Set<Element>();
         for (const sel of include) select(clone, sel).forEach(el => matched.add(el));
         const kept: string[] = [];
@@ -1280,10 +1284,15 @@ export default class Interpreter extends EventEmitter {
             await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
           }
 
-          const baseUrl = page.url();
+          const crawlScrapeOptions = normalizeScrapeOptions(crawlConfig.scrapeOptions, false);
+          // The preliminary navigation ran without the crawl's headers / cookies and
+          // may have been redirected (e.g. to a login page); seed from the URL the
+          // workflow asked for so the crawl loads it again with the options applied.
+          const requestedUrl = this.lastGotoUrl.get(page);
+          const needsRequestOptions = !!(crawlScrapeOptions.headers || crawlScrapeOptions.cookies?.length);
+          const baseUrl = needsRequestOptions && requestedUrl ? requestedUrl : page.url();
           this.log(`Using base URL for crawl: ${baseUrl}`, Level.LOG);
 
-          const crawlScrapeOptions = normalizeScrapeOptions(crawlConfig.scrapeOptions, false);
           restoreCrawlOptions = await this.applyScrapeOptionsToPage(page, crawlScrapeOptions, baseUrl);
 
           const parsedBase = new URL(baseUrl);
@@ -2330,6 +2339,7 @@ export default class Interpreter extends EventEmitter {
             }
             if (!existingOpts.timeout) existingOpts.timeout = 15000;
 
+            if (typeof url === 'string') this.lastGotoUrl.set(page, url);
             try {
               await executeAction(invokee, methodName, [url, existingOpts]);
             } catch (gotoError: any) {

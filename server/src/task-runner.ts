@@ -22,7 +22,7 @@ import { BinaryOutputService } from './storage/mino';
 import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToScreenshot, convertPageToText } from './markdownify/scrape';
 import { executeBrowserAgent } from './sdk/browserAgent';
 import { processRobotOutputFormats } from './utils/output-post-processor';
-import { getRobotScrapeOptions } from './utils/scrapeOptions';
+import { getRobotScrapeOptions, scrapeTimeoutBudget } from './utils/scrapeOptions';
 import { getInterpretationFailureReason, hasExpectedRobotOutput, flushReloadAndCheckPartialOutput } from './utils/output-validation';
 import { handleRunRecording } from './workflow-management/scheduler';
 import { compareExtractRunWithPrevious, compareRunOutputsWithPrevious } from './utils/run-comparison';
@@ -255,7 +255,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           const binaryOutput: any = {};
           const scrapeOptions = getRobotScrapeOptions(recording);
           // Leave room for a longer navigation timeout and the extra wait.
-          const SCRAPE_TIMEOUT = 120000 + Math.max(0, (scrapeOptions.timeout ?? 30000) - 30000) + (scrapeOptions.waitFor ?? 0);
+          const SCRAPE_TIMEOUT = scrapeTimeoutBudget(scrapeOptions);
 
           if (formats.includes('screenshot-visible')) {
             const buf = await Promise.race([convertPageToScreenshot(url, currentPage, false, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);

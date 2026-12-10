@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   TextField,
@@ -261,6 +261,9 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
   const [showCrawlAdvanced, setShowCrawlAdvanced] = useState(false);
   /** Page configuration: the scrape robot's options, or the crawl / search config's per-page options. */
   const [scrapeOptionsForm, setScrapeOptionsForm] = useState<ScrapeOptionsForm>(EMPTY_SCRAPE_OPTIONS_FORM);
+  // Robot whose stored options the form was filled from; local edits to `robot`
+  // (name, URL, ...) must not reset the form.
+  const scrapeOptionsLoadedFor = useRef<string | null>(null);
   const [showScrapeOptions, setShowScrapeOptions] = useState(false);
   const [replacementFile, setReplacementFile] = useState<File | null>(null);
   const [isReplacingFile, setIsReplacingFile] = useState(false);
@@ -363,7 +366,10 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
       }
 
       const type = robot.recording_meta?.type;
-      if (type === 'scrape') {
+      const loadedKey = robot.recording_meta?.id ?? null;
+      if (scrapeOptionsLoadedFor.current === loadedKey) {
+        // already initialised from this robot's stored options
+      } else if (type === 'scrape') {
         setScrapeOptionsForm(scrapeOptionsToForm(robot.recording_meta?.scrapeOptions));
       } else if (type === 'crawl' || type === 'search') {
         const action = robot.recording.workflow
@@ -371,6 +377,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
           .find((a: any) => a?.action === type);
         setScrapeOptionsForm(scrapeOptionsToForm(action?.args?.[0]?.scrapeOptions));
       }
+      scrapeOptionsLoadedFor.current = loadedKey;
     }
 
     const meta = robot.recording_meta;
@@ -588,6 +595,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     if (recordingId) {
       try {
         const robot = await getStoredRecording(recordingId);
+        scrapeOptionsLoadedFor.current = null; // fresh server data: refill the options form
         setRobot(robot);
       } catch (error) {
         notify("error", t("robot_edit.notifications.update_failed"));
