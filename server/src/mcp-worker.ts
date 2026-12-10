@@ -4,6 +4,7 @@ import { z } from "zod";
 import fetch from 'node-fetch';
 import dotenv from 'dotenv';
 import { createHash } from 'crypto';
+import { validateScrapeOptions } from './utils/scrapeOptions';
 
 dotenv.config();
 
@@ -326,8 +327,12 @@ class MaxunMCPWorker {
         robot_name: z.string().optional().describe("Name for the saved search robot"),
         scrape_options: PAGE_SCRAPE_OPTIONS.optional().describe("In scrape mode, options applied to every result page: waits, timeout, include/exclude selectors, headers, cookies, ad blocking"),
       },
-      async ({ query, limit, mode, time_range, formats, robot_name, scrape_options }) => {
+      async ({ query, limit, mode, time_range, formats, robot_name, scrape_options: rawScrapeOptions }) => {
         try {
+          // Normalize as the server does when storing, so equivalent options match a stored robot.
+          const normalized = validateScrapeOptions(rawScrapeOptions, { unknownKeys: 'reject', scope: 'page', field: 'scrape_options' });
+          if (!normalized.ok) throw new Error(normalized.error);
+          const scrape_options = normalized.value;
           const searchConfig = {
             query,
             mode: mode || 'discover',

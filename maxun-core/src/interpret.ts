@@ -1290,10 +1290,22 @@ export default class Interpreter extends EventEmitter {
           // workflow asked for so the crawl loads it again with the options applied.
           const requestedUrl = this.lastGotoUrl.get(page);
           const needsRequestOptions = !!(crawlScrapeOptions.headers || crawlScrapeOptions.cookies?.length);
-          const baseUrl = needsRequestOptions && requestedUrl ? requestedUrl : page.url();
-          this.log(`Using base URL for crawl: ${baseUrl}`, Level.LOG);
+          let baseUrl = needsRequestOptions && requestedUrl ? requestedUrl : page.url();
 
           restoreCrawlOptions = await this.applyScrapeOptionsToPage(page, crawlScrapeOptions, baseUrl);
+
+          if (needsRequestOptions && requestedUrl) {
+            // Reload with the options applied and scope the crawl to where the
+            // authenticated request lands (e.g. example.com -> www.example.com).
+            try {
+              await page.goto(requestedUrl, { waitUntil: 'domcontentloaded', timeout: crawlScrapeOptions.timeout ?? 30000 });
+              const landed = page.url();
+              if (/^https?:/i.test(landed)) baseUrl = landed;
+            } catch (err: any) {
+              this.log(`Reloading ${requestedUrl} with request options failed: ${err?.message}`, Level.WARN);
+            }
+          }
+          this.log(`Using base URL for crawl: ${baseUrl}`, Level.LOG);
 
           const parsedBase = new URL(baseUrl);
           const baseDomain = parsedBase.hostname;
