@@ -145,9 +145,22 @@ export const updateRecording = async (id: string, data: {
   }
 };
 
-export const getStoredRuns = async (): Promise<string[] | null> => {
+export interface RunsPageOptions {
+  /** Page size; the server defaults to 100 and caps at 200. */
+  limit?: number;
+  offset?: number;
+}
+
+/**
+ * Fetches one page of runs (newest first). The returned array carries the
+ * server's `totalCount` as a property when the server reports it.
+ */
+export const getStoredRuns = async (page: RunsPageOptions = {}): Promise<string[] | null> => {
   try {
-    const response = await axios.get(`${apiUrl}/storage/runs`);
+    const params: Record<string, string | number> = {};
+    if (page.limit !== undefined) params.limit = page.limit;
+    if (page.offset !== undefined) params.offset = page.offset;
+    const response = await axios.get(`${apiUrl}/storage/runs`, { params });
     if (response.status === 200) {
       return response.data;
     } else {
