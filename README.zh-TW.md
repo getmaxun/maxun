@@ -163,5 +163,5 @@ Maxun 可以在本機執行，使用或不使用 Docker 皆可
 ## 貢獻者
 感謝每一位貢獻者的共同努力！
 <a href="https://github.com/getmaxun/maxun/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=getmaxun/maxun" />
+  <img src="https://contrib.rocks/image?repo=getmaxun/maxun" alt="Maxun 貢獻者" />
 </a>
