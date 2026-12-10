@@ -73,8 +73,6 @@ export const SCRAPE_OPTION_LIMITS = {
 const DISALLOWED_HEADERS = ['host', 'content-length', 'cookie'];
 const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
-
-
 const isPlainObject = (value: unknown): value is Record<string, any> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -369,10 +367,6 @@ export const getWorkflowPageScrapeOptions = (workflow: any, actionName: 'crawl' 
 };
 
 /**
- * The scrape options of a robot: `recording_meta.scrapeOptions` for scrape
- * robots, the crawl / search action config for crawl and search robots.
- */
-/**
  * Time budget for one scrape-robot format conversion. 120s covers the default
  * run (30s navigation timeout); a longer `timeout` is added once per possible
  * sequential navigation (goto, fallback goto, 5xx retry), plus a full
@@ -386,6 +380,10 @@ export const scrapeTimeoutBudget = (options: ScrapeOptions): number => {
     + (options.waitFor ?? 0);
 };
 
+/**
+ * The scrape options of a robot: `recording_meta.scrapeOptions` for scrape
+ * robots, the crawl / search action config for crawl and search robots.
+ */
 export const getRobotScrapeOptions = (robot: any): ScrapeOptions => {
   const type = robot?.recording_meta?.type;
   if (type === 'scrape') return readScrapeOptions(robot?.recording_meta?.scrapeOptions, 'scrape');

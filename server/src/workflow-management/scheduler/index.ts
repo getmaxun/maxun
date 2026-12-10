@@ -352,7 +352,6 @@ async function executeRun(id: string, userId: string) {
         const scrapeOptions = getRobotScrapeOptions(recording);
 
         // Leave room for a longer navigation timeout and the extra wait.
-
         const SCRAPE_TIMEOUT = scrapeTimeoutBudget(scrapeOptions);
 
         if (formats.includes("screenshot-visible")) {

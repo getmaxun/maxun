@@ -170,8 +170,8 @@ export const buildScrapeOptions = (
       if (Object.keys(headers).some((k) => k.toLowerCase() === key.toLowerCase())) {
         return { error: `Header "${key}" is listed twice.` };
       }
-      if (row.value.length > L.headerValueMaxLength) {
-        return { error: `Header "${key}" value must be at most ${L.headerValueMaxLength} characters.` };
+      if (row.value.length > L.headerValueMaxLength || /[\r\n]/.test(row.value)) {
+        return { error: `Header "${key}" value must be a single line of at most ${L.headerValueMaxLength} characters.` };
       }
       headers[key] = row.value;
     }
@@ -184,8 +184,14 @@ export const buildScrapeOptions = (
     const cookies: NonNullable<ScrapeOptions['cookies']> = [];
     for (const row of cookieRows) {
       const name = row.name.trim();
-      if (!name) return { error: 'Every cookie needs a name.' };
       const domain = row.domain.trim();
+      if (!name) return { error: 'Every cookie needs a name.' };
+      if (row.value.length > L.headerValueMaxLength) {
+        return { error: `Cookie "${name}" value must be at most ${L.headerValueMaxLength} characters.` };
+      }
+      if (domain.length > 500 || (row.path?.length ?? 0) > 500) {
+        return { error: `Cookie "${name}" domain and path must be at most 500 characters.` };
+      }
       cookies.push({ name, value: row.value, ...(domain ? { domain } : {}), ...(row.path ? { path: row.path } : {}) });
     }
     options.cookies = cookies;
