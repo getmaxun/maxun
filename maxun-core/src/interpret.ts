@@ -1304,18 +1304,29 @@ export default class Interpreter extends EventEmitter {
 
               // Most specific (longest) matching rule wins; an Allow wins a tie, so a
               // broad `Allow: /` no longer overrides a narrower `Disallow: /private`.
+              // robots.txt rules are prefix matches where `*` matches any run of
+              // characters and a trailing `$` anchors the end. Matched without
+              // RegExp (no escaping pitfalls, no catastrophic backtracking): the
+              // classic greedy wildcard scan, O(rule * path) worst case.
               const matches = (rule: string): boolean => {
                 if (!rule) return false;
-                if (rule === pathname || pathname.startsWith(rule)) return true;
-                if (rule.includes('*')) {
-                  const regex = new RegExp('^' + rule.replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
-                  if (regex.test(pathname)) return true;
+                const anchored = rule.endsWith('$');
+                const pat = anchored ? rule.slice(0, -1) : rule;
+                let p = 0, s = 0, star = -1, mark = 0;
+                while (s < pathname.length) {
+                  if (p === pat.length && !anchored) return true;
+                  if (p < pat.length && pat[p] !== '*' && (pat[p] === '?' || pat[p] === pathname[s])) {
+                    p++; s++;
+                  } else if (p < pat.length && pat[p] === '*') {
+                    star = p++; mark = s;
+                  } else if (star !== -1) {
+                    p = star + 1; s = ++mark;
+                  } else {
+                    return false;
+                  }
                 }
-                if (rule.endsWith('$')) {
-                  const pattern = rule.slice(0, -1);
-                  if (pathname === pattern || pathname.endsWith(pattern)) return true;
-                }
-                return false;
+                while (p < pat.length && pat[p] === '*') p++;
+                return p === pat.length;
               };
               const longestMatch = (rulesList: string[]): number =>
                 rulesList.reduce((best, rule) => (matches(rule) ? Math.max(best, rule.length) : best), -1);

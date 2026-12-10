@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   TextField,
@@ -299,6 +299,10 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     getRobot();
   }, []);
 
+  // Crawl options are edited locally; only load them from the workflow once per
+  // recording so metadata edits (which replace `robot`) don't discard unsaved changes.
+  const crawlConfigLoadedFor = useRef<string | null>(null);
+
   useEffect(() => {
     if (!robot) return;
 
@@ -310,7 +314,11 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
       setCredentialGroups(groupCredentialsByType(extractedCredentials));
 
       findScrapeListLimits(robot.recording.workflow);
-      extractCrawlConfig(robot.recording.workflow);
+      const recordingId = robot.recording_meta?.id ?? null;
+      if (crawlConfigLoadedFor.current !== recordingId) {
+        crawlConfigLoadedFor.current = recordingId;
+        extractCrawlConfig(robot.recording.workflow);
+      }
       extractSearchConfig(robot.recording.workflow);
 
       const rawFormats = Array.isArray(robot.recording_meta?.formats)
