@@ -62,6 +62,17 @@ interface InterpreterOptions {
 /**
  * Class for running the Smart Workflows.
  */
+/** A cookie installed from scrape options: what it replaced and the value set. */
+interface TrackedScrapeCookie {
+  original: any | null;
+  installedValue: string;
+}
+
+/** Page methods that never navigate, so they keep a recorded goto URL valid. */
+const PASSIVE_PAGE_METHODS = new Set([
+  'goto', 'waitForLoadState', 'waitForTimeout', 'waitForSelector', 'waitForFunction', 'screenshot',
+]);
+
 export default class Interpreter extends EventEmitter {
   private workflow: Workflow;
 
@@ -691,16 +702,21 @@ export default class Interpreter extends EventEmitter {
   private async applyScrapeOptionsToPage(page: Page, opts: PageScrapeOptions, targetUrl: string): Promise<() => Promise<void>> {
     const restores: Array<() => Promise<void>> = [];
 
-    // Cookies this action sets, keyed name|domain|path, with the cookie each one
+    // Cookies this action sets, keyed JSON [name, domain, path], with the cookie each one
     // replaced (null when none). Used to undo them afterwards and to avoid
     // re-setting a cookie the server has since rotated.
-    const cookieTracker = new Map<string, any | null>();
+    const cookieTracker = new Map<string, TrackedScrapeCookie>();
     this.scrapeCookieTrackers.set(page, cookieTracker);
     restores.push(async () => {
       if (this.scrapeCookieTrackers.get(page) === cookieTracker) this.scrapeCookieTrackers.delete(page);
       const context = page.context();
-      for (const [key, original] of cookieTracker) {
-        const [name, domain, path] = key.split('|');
+      const current = await context.cookies().catch(() => [] as any[]);
+      for (const [key, { original, installedValue }] of cookieTracker) {
+        const [name, domain, path] = JSON.parse(key) as [string, string, string];
+        const live = current.find((c: any) => c.name === name && c.domain === domain && c.path === path);
+        // The server replaced the cookie we installed (e.g. a rotated session):
+        // keep its value rather than rolling back.
+        if (live && live.value !== installedValue) continue;
         await context.clearCookies({ name, domain, path }).catch(() => {});
         if (original) await context.addCookies([original]).catch(() => {});
       }
@@ -738,7 +754,7 @@ export default class Interpreter extends EventEmitter {
   }
 
   /** Cookie bookkeeping for the crawl / search currently running on each page. */
-  private scrapeCookieTrackers = new WeakMap<Page, Map<string, any | null>>();
+  private scrapeCookieTrackers = new WeakMap<Page, Map<string, TrackedScrapeCookie>>();
 
   /**
    * Adds the scrape options' cookies to the page's context; domain defaults to
@@ -754,13 +770,13 @@ export default class Interpreter extends EventEmitter {
       const domain = cookie.domain || host;
       if (!domain) continue;
       const path = cookie.path || '/';
-      const key = `${cookie.name}|${domain}|${path}`;
+      const key = JSON.stringify([cookie.name, domain, path]);
       if (tracker?.has(key)) continue;
       try {
         if (tracker) {
           const existing = (await page.context().cookies())
             .find(c => c.name === cookie.name && c.domain === domain && c.path === path);
-          tracker.set(key, existing ?? null);
+          tracker.set(key, { original: existing ?? null, installedValue: cookie.value });
         }
         await page.context().addCookies([{ name: cookie.name, value: cookie.value, domain, path }]);
       } catch (err: any) {
@@ -2359,6 +2375,10 @@ export default class Interpreter extends EventEmitter {
         for (const level of levels.splice(0, levels.length - 1)) {
           invokee = invokee[level];
         }
+
+        // A later step that can navigate (click, press, ...) makes the recorded
+        // goto URL stale; crawl must then seed from where the page actually is.
+        if (!PASSIVE_PAGE_METHODS.has(methodName)) this.lastGotoUrl.delete(page);
 
         if (methodName === 'goto') {
           try {
