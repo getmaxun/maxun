@@ -19,7 +19,7 @@ import { addAirtableUpdateTask, processAirtableUpdates } from './workflow-manage
 import { io as serverIo } from './server';
 import { sendWebhook } from './routes/webhook';
 import { BinaryOutputService } from './storage/mino';
-import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToScreenshot, convertPageToText } from './markdownify/scrape';
+import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToRawHtml, convertPageToScreenshot, convertPageToText } from './markdownify/scrape';
 import { executeBrowserAgent } from './sdk/browserAgent';
 import { processRobotOutputFormats } from './utils/output-post-processor';
 import { getInterpretationFailureReason, hasExpectedRobotOutput, flushReloadAndCheckPartialOutput } from './utils/output-validation';
@@ -310,7 +310,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           if (formats.includes('rawHtml')) {
             try {
               const rawHtml = await Promise.race([
-                currentPage.content(),
+                convertPageToRawHtml(url, currentPage),
                 new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Raw HTML capture timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT)),
               ]);
               if (rawHtml && rawHtml.trim().length > 0) {
@@ -455,11 +455,18 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       browser.interpreter.setRunId(data.runId);
 
       const INTERPRETATION_TIMEOUT = 600000;
+      // Fall back to the robot's saved formats when the run carries no override, so
+      // format-gated capture (rawHtml, screenshots) and output validation agree.
+      const overrideFormats = (plainRun.interpreterSettings as any)?.formats;
+      const effectiveFormats: string[] | undefined = Array.isArray(overrideFormats) && overrideFormats.length > 0
+        ? overrideFormats
+        : (recording.recording_meta as any).formats;
+      const resolvedInterpreterSettings = { ...plainRun.interpreterSettings, formats: effectiveFormats };
       const interpretationPromise = browser.interpreter.InterpretRecording(
         AddGeneratedFlags(recording.recording),
         currentPage,
         (newPage: Page) => currentPage = newPage,
-        plainRun.interpreterSettings,
+        resolvedInterpreterSettings,
       );
 
       const interpretationInfo = await Promise.race([
@@ -487,7 +494,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       let binaryOutput: Record<string, any> = { ...(interpretationInfo.binaryOutput || {}) };
 
       const robotType = recording.recording_meta.type;
-      const outputFormats = (recording.recording_meta as any).formats as string[] | undefined;
+      const outputFormats = effectiveFormats;
       if (robotType === 'crawl' || robotType === 'search') {
         const processedOutput = await processRobotOutputFormats({
           robotType,

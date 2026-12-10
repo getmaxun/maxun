@@ -15,7 +15,7 @@ import { WorkflowFile } from "maxun-core";
 import { addGoogleSheetUpdateTask, processGoogleSheetUpdates } from "../workflow-management/integrations/gsheet";
 import { addAirtableUpdateTask, processAirtableUpdates } from "../workflow-management/integrations/airtable";
 import { sendWebhook } from "../routes/webhook";
-import { convertPageToHTML, convertPageToLinks, convertPageToMarkdown, convertPageToScreenshot, convertPageToText } from '../markdownify/scrape';
+import { convertPageToHTML, convertPageToLinks, convertPageToMarkdown, convertPageToRawHtml, convertPageToScreenshot, convertPageToText } from '../markdownify/scrape';
 import { safeDecrypt } from '../utils/auth';
 import { mintInternalSocketToken } from '../socket-connection/socketAuth';
 import { executeBrowserAgent } from '../sdk/browserAgent';
@@ -918,7 +918,7 @@ async function executeRun(id: string, userId: string) {
                 if (formats.includes('rawHtml')) {
                   try {
                     const rawHtml = await Promise.race([
-                      currentPage.content(),
+                      convertPageToRawHtml(url, currentPage),
                       new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Raw HTML capture timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT)),
                     ]);
                     if (rawHtml && rawHtml.trim().length > 0) {
@@ -1137,8 +1137,14 @@ async function executeRun(id: string, userId: string) {
         
         const INTERPRETATION_TIMEOUT = 600000;
 
+        // Fall back to the robot's saved formats when the run carries no override, so
+        // format-gated capture (rawHtml, screenshots) and output validation agree.
+        const overrideFormats = (plainRun.interpreterSettings as any)?.formats;
+        const effectiveFormats: string[] | undefined = Array.isArray(overrideFormats) && overrideFormats.length > 0
+            ? overrideFormats
+            : (recording.recording_meta as any).formats;
         const interpretationPromise = browser.interpreter.InterpretRecording(
-            workflow, currentPage, (newPage: Page) => currentPage = newPage, plainRun.interpreterSettings
+            workflow, currentPage, (newPage: Page) => currentPage = newPage, { ...plainRun.interpreterSettings, formats: effectiveFormats }
         );
 
         const timeoutPromise = new Promise<never>((_, reject) => {
@@ -1155,7 +1161,7 @@ async function executeRun(id: string, userId: string) {
         let postBinaryOutput: Record<string, any> = { ...(interpretationInfo.binaryOutput || {}) };
 
         if (robotType === 'crawl' || robotType === 'search') {
-            const outputFormats = run.interpreterSettings?.formats || (recording.recording_meta as any).formats as string[] | undefined;
+            const outputFormats = effectiveFormats;
             const llmConfig = {
                 provider: ((recording.recording_meta as any).promptLlmProvider || 'ollama') as 'anthropic' | 'openai' | 'ollama',
                 model: (recording.recording_meta as any).promptLlmModel as string | undefined,

@@ -12,7 +12,7 @@ import { WorkflowFile } from "maxun-core";
 import { Page } from "playwright-core";
 import { sendWebhook } from "../../routes/webhook";
 import { addAirtableUpdateTask, processAirtableUpdates } from "../integrations/airtable";
-import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToScreenshot, convertPageToText } from "../../markdownify/scrape";
+import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToRawHtml, convertPageToScreenshot, convertPageToText } from "../../markdownify/scrape";
 import { executeBrowserAgent } from "../../sdk/browserAgent";
 import { processRobotOutputFormats } from "../../utils/output-post-processor";
 import { safeDecrypt } from "../../utils/auth";
@@ -440,7 +440,7 @@ async function executeRun(id: string, userId: string) {
         if (formats.includes('rawHtml')) {
           try {
             const rawHtml = await Promise.race([
-              currentPage.content(),
+              convertPageToRawHtml(url, currentPage),
               new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Raw HTML capture timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT)),
             ]);
             if (rawHtml && rawHtml.trim().length > 0) {
