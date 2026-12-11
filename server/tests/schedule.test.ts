@@ -33,3 +33,28 @@ for (const { runEvery, end, expected } of cases) {
     );
   });
 }
+
+test('accepts runEvery sent as a numeric string', () => {
+  const { cronExpression } = buildCronExpression({
+    runEvery: '2' as any,
+    runEveryUnit: 'HOURS',
+    startFrom: 'MONDAY',
+    atTimeStart: '09:30',
+    atTimeEnd: '13:30',
+    timezone: 'UTC',
+  });
+  assert.equal(cronExpression, '30 9,11,13 * * *');
+});
+
+for (const runEvery of ['', 'abc', '1.5', 0, -1] as any[]) {
+  test(`rejects hourly runEvery ${JSON.stringify(runEvery)}`, () => {
+    assert.throws(() => buildCronExpression({
+      runEvery,
+      runEveryUnit: 'HOURS',
+      startFrom: 'MONDAY',
+      atTimeStart: '09:30',
+      atTimeEnd: '13:30',
+      timezone: 'UTC',
+    }), /Invalid interval|Missing required/);
+  });
+}

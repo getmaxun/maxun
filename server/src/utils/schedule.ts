@@ -108,13 +108,15 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
       cronExpression = `*/${runEvery} ${startHours}-${endHours} * * *`;
       break;
     case 'HOURS': {
-      if (!Number.isInteger(runEvery) || runEvery < 1) {
+      // API clients may send runEvery as a numeric string ("2"); accept it like before.
+      const everyHours = Number(runEvery);
+      if (!Number.isInteger(everyHours) || everyHours < 1) {
         throw new ScheduleValidationError('runEvery', 'Invalid interval');
       }
 
       const lastHour = startMinutes > endMinutes ? endHours - 1 : endHours;
       const hours: number[] = [];
-      for (let hour = startHours; hour <= lastHour; hour += runEvery) {
+      for (let hour = startHours; hour <= lastHour; hour += everyHours) {
         hours.push(hour);
       }
       cronExpression = `${startMinutes} ${hours.join(',')} * * *`;
