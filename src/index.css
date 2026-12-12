@@ -34,6 +34,16 @@ select:-webkit-autofill:focus {
   transition: background-color 5000s ease-in-out 0s !important;
 }
 
+/* Arabic: system fonts with Arabic glyphs first, no downloads; no letter-spacing. */
+html:lang(ar) body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, 'Geeza Pro',
+    'Noto Sans Arabic', sans-serif;
+}
+
+html:lang(ar) * {
+  letter-spacing: 0;
+}
+
 a {
   color: #ff00c3;
 }

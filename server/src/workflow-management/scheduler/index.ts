@@ -12,11 +12,11 @@ import { WorkflowFile } from "maxun-core";
 import { Page } from "playwright-core";
 import { sendWebhook } from "../../routes/webhook";
 import { addAirtableUpdateTask, processAirtableUpdates } from "../integrations/airtable";
-import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToScreenshot, convertPageToText } from "../../markdownify/scrape";
+import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToRawHtml, convertPageToScreenshot, convertPageToText } from "../../markdownify/scrape";
 import { executeBrowserAgent } from "../../sdk/browserAgent";
 import { processRobotOutputFormats } from "../../utils/output-post-processor";
 import { safeDecrypt } from "../../utils/auth";
-import { getInterpretationFailureReason, hasExpectedRobotOutput } from "../../utils/output-validation";
+import { getInterpretationFailureReason, hasExpectedRobotOutput, hasRequestedScrapeOutput, noScrapeOutputError } from "../../utils/output-validation";
 import { addJob } from '../../storage/graphileWorker';
 import { QUEUE_NAMES } from '../../task-runner';
 import { compareExtractRunWithPrevious, compareRunOutputsWithPrevious } from '../../utils/run-comparison';
@@ -307,7 +307,8 @@ async function executeRun(id: string, userId: string) {
     if (recording.recording_meta.type === 'scrape') {
       logger.log('info', `Executing scrape robot for scheduled run ${id}`);
 
-      const rawFormats = run.interpreterSettings?.formats || recording.recording_meta.formats;
+      const overrideFormats = run.interpreterSettings?.formats;
+      const rawFormats = Array.isArray(overrideFormats) && overrideFormats.length > 0 ? overrideFormats : recording.recording_meta.formats;
       const formats = rawFormats && rawFormats.length > 0 ? rawFormats : ['markdown'];
 
       await run.update({
@@ -437,6 +438,20 @@ async function executeRun(id: string, userId: string) {
           serializableOutput.html = [{ content: html }];
         }
 
+        if (formats.includes('rawHtml')) {
+          try {
+            const rawHtml = await Promise.race([
+              convertPageToRawHtml(url, currentPage),
+              new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Raw HTML capture timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT)),
+            ]);
+            if (rawHtml && rawHtml.trim().length > 0) {
+              serializableOutput.rawHtml = [{ content: rawHtml }];
+            }
+          } catch (error: any) {
+            logger.log('warn', `Raw HTML capture failed for scheduled run ${plainRun.runId}: ${error.message}`);
+          }
+        }
+
         if (formats.includes('links')) {
           try {
             const links = await Promise.race([
@@ -473,6 +488,11 @@ async function executeRun(id: string, userId: string) {
           }
         }
         
+        // Every requested capture failed: report the run as failed, not as an empty success.
+        if (!hasRequestedScrapeOutput(formats, serializableOutput, binaryOutput)) {
+          throw noScrapeOutputError(formats);
+        }
+
         const [stillRunningCount] = await Run.update({
           log: `${formats.join(', ')} conversion completed successfully`,
           hasChanges: false,
