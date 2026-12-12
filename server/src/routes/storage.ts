@@ -35,7 +35,7 @@ import { normalizeRobotUrl, normalizeAndValidateRobotUrl, normalizeWorkflowUrls,
 import { validateNavigationUrl } from '../utils/navigation-guard';
 import { normalizeDocumentMimeType } from '../utils/document/documentFile';
 import { validateRequiredLlmConfig, formatsRequireLlm, readLlmConfig } from '../utils/llm-config-validation';
-import { validateScrapeOptions, validateConfigScrapeOptions, validateWorkflowScrapeOptions, validationErrorBody } from '../utils/scrapeOptions';
+import { validateScrapeOptions, validateConfigScrapeOptions, validateWorkflowScrapeOptions, checkWorkflowPageWaitBudget, validationErrorBody } from '../utils/scrapeOptions';
 import { findPreviousSuccessfulRun, serializeCapturedText } from '../utils/run-comparison';
 
 export const router = Router();
@@ -547,6 +547,8 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
           error: error instanceof Error ? error.message : 'Invalid limit update',
         });
       }
+      const waitBudget = checkWorkflowPageWaitBudget(workflow);
+      if (!waitBudget.ok) return res.status(400).json(validationErrorBody(waitBudget));
     }
 
     let normalizedFormats: OutputFormats[] | undefined;

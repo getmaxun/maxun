@@ -377,18 +377,92 @@ export const getWorkflowPageScrapeOptions = (workflow: any, actionName: 'crawl' 
   return {};
 };
 
+/** Sequential navigations one conversion can make: goto, fallback goto, 5xx retry. */
+const SCRAPE_NAVIGATION_ATTEMPTS = 3;
+/** Pause before the 5xx retry (markdownify/scrape.ts). */
+const SCRAPE_RETRY_DELAY_MS = 2500;
 /**
- * Time budget for one scrape-robot format conversion. 120s covers the default
- * run (30s navigation timeout); a longer `timeout` is added once per possible
- * sequential navigation (goto, fallback goto, 5xx retry), plus a full
- * `waitForSelector` wait (it uses the same timeout) and `waitFor`.
+ * Fixed waits after navigation: the page-ready idle / network wait (up to
+ * ~13s), overlay dismissal, the screenshot image wait (5s) and the capture.
+ */
+const SCRAPE_SETTLE_ALLOWANCE_MS = 30000;
+const SCRAPE_MIN_BUDGET_MS = 120000;
+
+/**
+ * Time budget for one scrape-robot format conversion. Covers the worst case
+ * run one after another: every navigation attempt using the full `timeout`
+ * plus the retry pause, a `waitForSelector` that never matches (it waits the
+ * same `timeout`), `waitFor`, and the fixed settle waits. Never below 120s.
  */
 export const scrapeTimeoutBudget = (options: ScrapeOptions): number => {
   const timeout = options.timeout ?? 30000;
-  return 120000
-    + 3 * Math.max(0, timeout - 30000)
-    + (options.waitForSelector ? timeout : 0)
-    + (options.waitFor ?? 0);
+  return Math.max(
+    SCRAPE_MIN_BUDGET_MS,
+    SCRAPE_NAVIGATION_ATTEMPTS * timeout
+      + SCRAPE_RETRY_DELAY_MS
+      + (options.waitForSelector ? timeout : 0)
+      + (options.waitFor ?? 0)
+      + SCRAPE_SETTLE_ALLOWANCE_MS,
+  );
+};
+
+/**
+ * Pages a crawl / search config can open one after another, each waiting
+ * `waitFor`: the crawl `limit`, or the search `limit` unless it only
+ * discovers (no result pages). Unparseable limits count as one page.
+ */
+const pagesWaitedOn = (config: Record<string, any>, field: string): number => {
+  if (field === 'searchConfig') {
+    // The engine opens result pages unless the mode is explicitly discover;
+    // the SDK switches a search with output formats to scrape mode.
+    const scrapes = config.mode !== 'discover'
+      || (Array.isArray(config.outputFormats) && config.outputFormats.length > 0);
+    if (!scrapes) return 0;
+  }
+  const limit = toInteger(config.limit);
+  return limit !== null && limit > 0 ? limit : 1;
+};
+
+/**
+ * Rejects a crawl / search config whose explicit per-page waits alone
+ * (`waitFor` × pages) cannot finish within the interpretation time limit:
+ * such a run always fails with a timeout instead of returning output.
+ */
+export const checkPageWaitBudget = (
+  config: unknown,
+  field: string,
+): { ok: true } | { ok: false; error: string; field?: string } => {
+  if (!isPlainObject(config) || !isPlainObject(config.scrapeOptions)) return { ok: true };
+  const waitFor = toInteger(config.scrapeOptions.waitFor);
+  if (waitFor === null || waitFor <= 0) return { ok: true };
+  const pages = pagesWaitedOn(config, field);
+  const total = waitFor * pages;
+  if (total < INTERPRETATION_TIMEOUT_MS) return { ok: true };
+  return fail(
+    `${field}.scrapeOptions.waitFor (${waitFor} ms) on up to ${pages} pages waits ${total / 1000}s in total, `
+    + `which does not fit in the ${INTERPRETATION_TIMEOUT_MS / 1000}s run time limit. `
+    + `Lower waitFor or limit so that waitFor × limit stays under ${INTERPRETATION_TIMEOUT_MS} ms.`,
+    `${field}.scrapeOptions.waitFor`,
+  );
+};
+
+/**
+ * Applies checkPageWaitBudget to every crawl and search action of a workflow
+ * (for updates that change limits without re-sending the options).
+ */
+export const checkWorkflowPageWaitBudget = (
+  workflow: unknown,
+): { ok: true } | { ok: false; error: string; field?: string } => {
+  if (!Array.isArray(workflow)) return { ok: true };
+  for (const pair of workflow) {
+    for (const action of (isPlainObject(pair) && Array.isArray(pair.what) ? pair.what : [])) {
+      if ((action?.action === 'crawl' || action?.action === 'search') && Array.isArray(action.args)) {
+        const check = checkPageWaitBudget(action.args[0], action.action === 'crawl' ? 'crawlConfig' : 'searchConfig');
+        if (!check.ok) return check;
+      }
+    }
+  }
+  return { ok: true };
 };
 
 /**
@@ -416,7 +490,10 @@ export const validateConfigScrapeOptions = <T>(
   const result = validateScrapeOptions(config.scrapeOptions, { ...options, field: `${field}.scrapeOptions`, scope: 'page' });
   if (!result.ok) return result;
   const { scrapeOptions: _omit, ...rest } = config as Record<string, any>;
-  return { ok: true, value: (result.value ? { ...rest, scrapeOptions: result.value } : rest) as T };
+  const value = result.value ? { ...rest, scrapeOptions: result.value } : rest;
+  const budget = checkPageWaitBudget(value, field);
+  if (!budget.ok) return budget;
+  return { ok: true, value: value as T };
 };
 
 /**

@@ -29,7 +29,7 @@ import { Op } from 'sequelize';
 import { checkAiExtractInput } from '../sdk/aiExtract/target';
 import { normalizeRobotUrl, normalizeAndValidateRobotUrl, normalizeWorkflowUrls, applyWorkflowLimits } from '../utils/robot-updates';
 import { validateNavigationUrl } from '../utils/navigation-guard';
-import { validateScrapeOptions, validateConfigScrapeOptions, validateWorkflowScrapeOptions, validationErrorBody } from '../utils/scrapeOptions';
+import { validateScrapeOptions, validateConfigScrapeOptions, validateWorkflowScrapeOptions, checkWorkflowPageWaitBudget, validationErrorBody } from '../utils/scrapeOptions';
 import { validateRequiredLlmConfig, formatsRequireLlm, readLlmConfig, toPromptLlmMeta } from '../utils/llm-config-validation';
 import multer from 'multer';
 import { MAX_FILE_SIZE_BYTES } from '../workflow-management/classes/DocumentInterpreter';
@@ -522,6 +522,8 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
                     error: error instanceof Error ? error.message : 'Invalid limit update',
                 });
             }
+            const waitBudget = checkWorkflowPageWaitBudget(workflow);
+            if (!waitBudget.ok) return res.status(400).json(validationErrorBody(waitBudget));
         }
 
         if (workflowTouched) {
