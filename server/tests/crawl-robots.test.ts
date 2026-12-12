@@ -259,3 +259,24 @@ test('releasing a tentative key hands it to the next queued variant', () => {
   assert.equal(r.release('k'), undefined);
   assert.equal(r.admit('k', 'k?c', { url: 'k?c', depth: 2 }, true), true);
 });
+
+test('releasing an unused tentative holder lets it be rediscovered, refused variants stay blocked', () => {
+  const r = new UrlReservations();
+  assert.equal(r.admit('k', 'k?draft=1', { url: 'k?draft=1', depth: 1 }, true), true);
+  assert.equal(r.nextAlternate('k'), undefined); // draft=1 refused by robots.txt
+  // A page moves to draft=0 and takes the open key, then leaves it unused.
+  assert.equal(r.admit('k', 'k?draft=0', { url: 'k?draft=0', depth: 1 }, false), true);
+  assert.equal(r.release('k'), undefined);
+  // A later direct link to draft=0 is admitted again; draft=1 is still refused.
+  assert.equal(r.admit('k', 'k?draft=1', { url: 'k?draft=1', depth: 2 }, true), false);
+  assert.equal(r.admit('k', 'k?draft=0', { url: 'k?draft=0', depth: 2 }, true), true);
+});
+
+test('releasing an unused holder with queued alternates promotes the next and forgets the holder', () => {
+  const r = new UrlReservations();
+  assert.equal(r.admit('k', 'k?a', { url: 'k?a', depth: 1 }, true), true);
+  assert.equal(r.admit('k', 'k?b', { url: 'k?b', depth: 1 }, true), false);
+  assert.deepEqual(r.release('k'), { url: 'k?b', depth: 1 }); // ?a unused, ?b promoted
+  assert.equal(r.admit('k', 'k?a', { url: 'k?a', depth: 2 }, true), false); // queued behind ?b
+  assert.deepEqual(r.nextAlternate('k'), { url: 'k?a', depth: 2 });
+});

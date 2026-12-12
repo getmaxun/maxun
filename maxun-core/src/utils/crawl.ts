@@ -91,7 +91,12 @@ export function withDeadline<T>(promise: Promise<T>, ms: number, onTimeout: () =
  */
 export class UrlReservations<T extends QueuedUrl = QueuedUrl> {
   private readonly keys = new Set<string>();
-  private readonly tentative = new Map<string, { seen: Set<string>; alternates: T[]; holderActive: boolean }>();
+  private readonly tentative = new Map<string, {
+    seen: Set<string>;
+    alternates: Array<{ variant: string; item: T }>;
+    /** Exact variant of the URL currently holding the key, null when the key is open. */
+    holder: string | null;
+  }>();
 
   get size(): number {
     return this.keys.size;
@@ -104,31 +109,36 @@ export class UrlReservations<T extends QueuedUrl = QueuedUrl> {
   admit(key: string, variant: string, item: T, tentative: boolean): boolean {
     if (!this.keys.has(key)) {
       this.keys.add(key);
-      if (tentative) this.tentative.set(key, { seen: new Set([variant]), alternates: [], holderActive: true });
+      if (tentative) this.tentative.set(key, { seen: new Set([variant]), alternates: [], holder: variant });
       return true;
     }
     const entry = this.tentative.get(key);
     if (!entry || entry.seen.has(variant)) return false;
     entry.seen.add(variant);
-    if (!entry.holderActive) {
-      entry.holderActive = true;
+    if (entry.holder === null) {
+      entry.holder = variant;
       return true;
     }
-    entry.alternates.push(item);
+    entry.alternates.push({ variant, item });
     return false;
   }
 
   /**
-   * Gives back a key reserved with {@link admit} that ended up unused. A
-   * tentative key keeps its queued alternates: the next one becomes the
-   * holder and is returned, for the caller to queue; without alternates the
-   * key stays open, so a variant found later is queued directly. Any other key
-   * is forgotten, so the URL can be discovered again.
+   * Gives back a key reserved with {@link admit} that ended up unused (its
+   * holder was never crawled). A tentative key forgets its holder's variant,
+   * so a later link to it is admitted again, and keeps its queued alternates:
+   * the next one becomes the holder and is returned, for the caller to queue;
+   * without alternates the key stays open. Any other key is forgotten, so the
+   * URL can be discovered again.
    */
   release(key: string): T | undefined {
-    if (this.tentative.has(key)) return this.nextAlternate(key);
-    this.keys.delete(key);
-    return undefined;
+    const entry = this.tentative.get(key);
+    if (!entry) {
+      this.keys.delete(key);
+      return undefined;
+    }
+    if (entry.holder !== null) entry.seen.delete(entry.holder);
+    return this.nextAlternate(key);
   }
 
   /** The URL holding `key` was crawled (or must not be retried): drop its alternates. */
@@ -139,13 +149,14 @@ export class UrlReservations<T extends QueuedUrl = QueuedUrl> {
   /**
    * The URL holding `key` was refused by robots.txt: returns the next variant
    * to try (it now holds the key), or undefined when none is known yet. A
-   * variant discovered later is then queued directly by {@link admit}.
+   * variant discovered later is then queued directly by {@link admit}. The
+   * refused variant stays seen, so it is not tried again.
    */
   nextAlternate(key: string): T | undefined {
     const entry = this.tentative.get(key);
     if (!entry) return undefined;
     const next = entry.alternates.shift();
-    entry.holderActive = next !== undefined;
-    return next;
+    entry.holder = next ? next.variant : null;
+    return next?.item;
   }
 }

@@ -1706,17 +1706,38 @@ export default class Interpreter extends EventEmitter {
            * another reason (unreachable robots.txt, abort). Neither uses up the slot.
            */
           type CrawlOutcome = 'done' | 'disallowed' | 'skipped';
+          /**
+           * Keys an attempt reserved for URLs other than the requested one, the key
+           * its result was stored under, and queued entries it took over (by key).
+           */
+          interface CrawlAttemptState {
+            owned: string[];
+            storedKey: string | null;
+            takenOver: Map<string, CrawlQueueItem>;
+          }
           const crawlOne = async (workerPage: Page, url: string, depth: number, slot: number): Promise<CrawlOutcome> => {
-            const attempt = { owned: [] as string[], storedKey: null as string | null };
+            const attempt: CrawlAttemptState = { owned: [], storedKey: null, takenOver: new Map() };
             try {
               return await crawlAttempt(workerPage, url, depth, slot, attempt);
             } finally {
-              for (const key of attempt.owned) if (key !== attempt.storedKey) releaseOwned(key);
+              for (const key of attempt.owned) if (key !== attempt.storedKey) releaseOwned(key, attempt);
+              // Stored under a URL other than the requested one: that key is done too.
+              if (attempt.storedKey !== null && attempt.storedKey !== normalizeUrl(url)) {
+                reservations.settle(attempt.storedKey);
+              }
             }
           };
           // Gives back a key reserved for a moved-to document. If query variants of it
           // were queued meanwhile, the next one is queued for crawling instead.
-          const releaseOwned = (key: string) => {
+          const releaseOwned = (key: string, attempt: CrawlAttemptState) => {
+            const takenOver = attempt.takenOver.get(key);
+            if (takenOver) {
+              // A queued entry this attempt took over goes back to the queue.
+              attempt.takenOver.delete(key);
+              insertByDepth(crawlQueue, takenOver);
+              notify();
+              return;
+            }
             const next = reservations.release(key);
             if (next) {
               insertByDepth(crawlQueue, next);
@@ -1725,7 +1746,7 @@ export default class Interpreter extends EventEmitter {
           };
           const crawlAttempt = async (
             workerPage: Page, url: string, depth: number, slot: number,
-            attempt: { owned: string[]; storedKey: string | null },
+            attempt: CrawlAttemptState,
           ): Promise<CrawlOutcome> => {
             this.log(`[${slot + 1}/${limit}] Crawling (depth ${depth}): ${url}`, Level.LOG);
             try {
@@ -1793,25 +1814,32 @@ export default class Interpreter extends EventEmitter {
                   if (crawlConfig.respectRobots) {
                     const policy = await robotsPolicyFor(origin, workerPage);
                     if (this.isAborted) return 'skipped';
+                    // The page may have moved during the lookup: decide on where it is now.
+                    if (documentUrl() !== target) continue;
                     if (!isAllowedByRobotsPolicy(policy, target)) {
                       const why = policy.status === 'unreachable' ? 'unreachable' : 'disallowing';
                       this.log(`Skipping ${url}: landed on ${target}, ${origin}/robots.txt is ${why}`, Level.LOG);
                       return policy.status === 'unreachable' ? 'skipped' : 'disallowed';
                     }
-                    // The page may have moved again during the lookup: check that URL too.
-                    if (documentUrl() !== target) continue;
                   }
                   const key = normalizeUrl(target);
                   if (key !== admittedKey) {
                     if (key !== ownKey && !attempt.owned.includes(key)) {
                       if (!reservations.admit(key, target, { url: target, depth }, false)) {
-                        this.log(`Skipping ${url}: landed on ${target}, already queued or crawled`, Level.LOG);
-                        return 'skipped';
+                        // Queued but not started at the same or a greater depth: this attempt
+                        // takes the entry over (so links are followed from the shallower
+                        // depth) and puts it back if it does not store the page after all.
+                        const queuedAt = crawlQueue.findIndex((item) => normalizeUrl(item.url) === key);
+                        if (queuedAt === -1 || crawlQueue[queuedAt].depth < depth) {
+                          this.log(`Skipping ${url}: landed on ${target}, already queued or crawled`, Level.LOG);
+                          return 'skipped';
+                        }
+                        attempt.takenOver.set(key, crawlQueue.splice(queuedAt, 1)[0]);
                       }
                       attempt.owned.push(key);
                     }
                     // Keys of documents left behind are not needed any more.
-                    for (const k of attempt.owned.filter((k) => k !== key)) releaseOwned(k);
+                    for (const k of attempt.owned.filter((k) => k !== key)) releaseOwned(k, attempt);
                     attempt.owned = attempt.owned.filter((k) => k === key);
                   }
                   admittedKey = key;
