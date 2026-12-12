@@ -2,7 +2,8 @@ import { Page } from "playwright-core";
 import { parseMarkdown } from "./markdown";
 import logger from "../logger";
 import { isBackgroundRequest } from "../utils/backgroundRequests";
-import { assertSafeNavigationUrl } from '../utils/navigation-guard';
+import { assertSafeNavigationUrl, checkRequestUrl } from '../utils/navigation-guard';
+import { headerScopeFor, isInHeaderScope, routeWithScopedHeaders } from '../utils/scopedHeaders';
 import {
   ScrapeOptions, applyTagFilters, isAdHost, scrapeOptionsNeedNavigation,
   MOBILE_VIEWPORT, MOBILE_USER_AGENT,
@@ -99,14 +100,15 @@ async function applyRequestOptions(page: Page, options: ScrapeOptions, targetUrl
   const state = ensurePageState(page);
   if (state.appliedOptions) return;
   state.appliedOptions = options;
-  const headers: Record<string, string> = { ...(options.headers || {}) };
+  const customHeaders = options.headers && Object.keys(options.headers).length > 0 ? options.headers : undefined;
 
   if (options.mobile) {
     await page.setViewportSize(MOBILE_VIEWPORT)
       .catch((err: any) => logger.log('warn', `[Scrape] Mobile viewport failed: ${err?.message}`));
-    if (!Object.keys(headers).some(h => h.toLowerCase() === 'user-agent')) {
-      headers['User-Agent'] = MOBILE_USER_AGENT;
-    }
+    // The mobile User-Agent goes to every request (it is not a credential);
+    // a User-Agent in the custom headers still wins on the target origin.
+    await page.setExtraHTTPHeaders({ 'User-Agent': MOBILE_USER_AGENT })
+      .catch((err: any) => logger.log('warn', `[Scrape] Mobile user agent header could not be set: ${err?.message}`));
     // navigator.userAgent and touch support too, where the browser is Chromium.
     try {
       const cdp = await page.context().newCDPSession(page);
@@ -115,11 +117,6 @@ async function applyRequestOptions(page: Page, options: ScrapeOptions, targetUrl
     } catch {
       // Not Chromium: the User-Agent request header still applies.
     }
-  }
-
-  if (Object.keys(headers).length > 0) {
-    await page.setExtraHTTPHeaders(headers)
-      .catch((err: any) => logger.log('warn', `[Scrape] Custom headers could not be set: ${err?.message}`));
   }
 
   if (options.cookies && options.cookies.length > 0) {
@@ -133,12 +130,24 @@ async function applyRequestOptions(page: Page, options: ScrapeOptions, targetUrl
     }
   }
 
-  if (options.blockAds) {
+  if (options.blockAds || customHeaders) {
+    // Custom headers often carry credentials: they go only to the target
+    // page's origin, not to third-party resources or redirects leaving it.
+    const headerScope = headerScopeFor(targetUrl);
     await page.route('**/*', (route) => {
-      let host = '';
-      try { host = new URL(route.request().url()).hostname; } catch {}
-      return host && isAdHost(host) ? route.abort('blockedbyclient').catch(() => {}) : route.fallback().catch(() => {});
-    }).catch((err: any) => logger.log('warn', `[Scrape] Ad blocking could not be enabled: ${err?.message}`));
+      if (options.blockAds) {
+        let host = '';
+        try { host = new URL(route.request().url()).hostname; } catch {}
+        if (host && isAdHost(host)) return route.abort('blockedbyclient').catch(() => {});
+      }
+      if (!customHeaders) return route.fallback().catch(() => {});
+      return routeWithScopedHeaders(route, {
+        headers: customHeaders,
+        inScope: (url) => isInHeaderScope(url, headerScope),
+        timeout: options.timeout ?? 30000,
+        isBlocked: checkRequestUrl,
+      });
+    }).catch((err: any) => logger.log('warn', `[Scrape] Custom headers / ad blocking could not be enabled: ${err?.message}`));
   }
 }
 

@@ -9,6 +9,7 @@ import {
 } from './types/workflow';
 import { HEAVY_RENDER_FORMATS, PageScrapeOptions } from './types/formats';
 import { normalizeScrapeOptions, isAdHost } from './utils/scrapeOptions';
+import { headerScopeFor, isInHeaderScope, routeWithScopedHeaders } from './utils/scopedHeaders';
 
 import { operators, meta } from './types/logic';
 import { arrayToObject } from './utils/utils';
@@ -50,6 +51,13 @@ interface InterpreterOptions {
    * of having to go and revisit every page afterwards (#1105). This reduces our 2N scan time.
    */
   formats?: string[];
+  /**
+   * Destination check for requests the engine fetches itself instead of the
+   * browser (custom-header requests during crawl / search), so they get the
+   * same protection as a context-level route. Returns a reason to block, or
+   * null/undefined to allow.
+   */
+  requestGuard?: (url: string) => Promise<string | null | undefined>;
   debugChannel: Partial<{
     activeId: (id: number) => void,
     debugMessage: (msg: string) => void,
@@ -727,11 +735,18 @@ export default class Interpreter extends EventEmitter {
 
   /**
    * Applies request-level scrape options (headers, cookies, ad blocking) to a
-   * page before it navigates. Returns a function that undoes the page-level
-   * changes. Every step is best-effort: a failure is logged and the scrape
-   * carries on without it.
+   * page before it navigates. Returns `restore`, which undoes the page-level
+   * changes, and `setHeaderScope`, which must be called with each URL the
+   * crawl / search is about to open: custom headers go only to that page's
+   * origin (see utils/scopedHeaders), so third-party resources and redirects
+   * away from it never receive them. Every step is best-effort: a failure is
+   * logged and the scrape carries on without it.
    */
-  private async applyScrapeOptionsToPage(page: Page, opts: PageScrapeOptions, targetUrl: string): Promise<() => Promise<void>> {
+  private async applyScrapeOptionsToPage(
+    page: Page,
+    opts: PageScrapeOptions,
+    targetUrl: string,
+  ): Promise<{ restore: () => Promise<void>; setHeaderScope: (url: string) => void }> {
     const restores: Array<() => Promise<void>> = [];
 
     // Cookies this action sets, keyed JSON [name, domain, path], with the cookie each one
@@ -757,10 +772,11 @@ export default class Interpreter extends EventEmitter {
     await this.addScrapeCookies(page, opts, targetUrl);
 
     const headers = opts.headers && Object.keys(opts.headers).length > 0 ? opts.headers : undefined;
+    let headerScope: string[] = targetUrl ? headerScopeFor(targetUrl) : [];
     if (headers || opts.blockAds) {
       // Headers are added per request through a route rather than
       // page.setExtraHTTPHeaders, which replaces (and cannot read back) any
-      // headers the page already had; unrouting leaves those untouched.
+      // headers the page already had and would send them to every host.
       const handler = (route: any) => {
         const request = route.request();
         if (opts.blockAds) {
@@ -768,7 +784,13 @@ export default class Interpreter extends EventEmitter {
           try { host = new URL(request.url()).hostname; } catch {}
           if (host && isAdHost(host)) return route.abort('blockedbyclient').catch(() => {});
         }
-        return route.fallback(headers ? { headers: { ...request.headers(), ...headers } } : undefined).catch(() => {});
+        if (!headers) return route.fallback().catch(() => {});
+        return routeWithScopedHeaders(route, {
+          headers,
+          inScope: (url) => isInHeaderScope(url, headerScope),
+          timeout: opts.timeout ?? 30000,
+          isBlocked: this.options.requestGuard,
+        });
       };
       try {
         await page.route('**/*', handler);
@@ -778,10 +800,13 @@ export default class Interpreter extends EventEmitter {
       }
     }
 
-    return async () => {
-      for (const restore of restores.reverse()) {
-        await restore().catch(() => {});
-      }
+    return {
+      restore: async () => {
+        for (const restore of restores.reverse()) {
+          await restore().catch(() => {});
+        }
+      },
+      setHeaderScope: (url: string) => { headerScope = headerScopeFor(url); },
     };
   }
 
@@ -1353,6 +1378,7 @@ export default class Interpreter extends EventEmitter {
         this.log('Starting crawl operation', Level.LOG);
 
         let restoreCrawlOptions: () => Promise<void> = async () => {};
+        let setCrawlHeaderScope: (url: string) => void = () => {};
         try {
           const currentUrl = page.url();
           this.log(`Current page URL: ${currentUrl}`, Level.LOG);
@@ -1373,7 +1399,8 @@ export default class Interpreter extends EventEmitter {
           const needsRequestOptions = !!(crawlScrapeOptions.headers || crawlScrapeOptions.cookies?.length);
           let baseUrl = needsRequestOptions && requestedUrl ? requestedUrl : page.url();
 
-          restoreCrawlOptions = await this.applyScrapeOptionsToPage(page, crawlScrapeOptions, baseUrl);
+          ({ restore: restoreCrawlOptions, setHeaderScope: setCrawlHeaderScope } =
+            await this.applyScrapeOptionsToPage(page, crawlScrapeOptions, baseUrl));
 
           if (needsRequestOptions && requestedUrl) {
             // Reload with the options applied and scope the crawl to where the
@@ -1814,6 +1841,7 @@ export default class Interpreter extends EventEmitter {
               if (crawlScrapeOptions.cookies && !crawlScrapeOptions.cookies.every(c => c.domain)) {
                 await this.addScrapeCookies(page, crawlScrapeOptions, url);
               }
+              setCrawlHeaderScope(url);
 
               await page.goto(url, {
                 waitUntil: this.getNavigationWaitStrategy(),
@@ -2197,7 +2225,7 @@ export default class Interpreter extends EventEmitter {
           // Applied only now, after the search page itself has loaded, so custom
           // headers and cookies go to the result pages and not to the search engine.
           const searchScrapeOptions = normalizeScrapeOptions(searchConfig.scrapeOptions, false);
-          const restoreSearchOptions = await this.applyScrapeOptionsToPage(
+          const { restore: restoreSearchOptions, setHeaderScope: setSearchHeaderScope } = await this.applyScrapeOptionsToPage(
             page,
             { ...searchScrapeOptions, cookies: searchScrapeOptions.cookies?.filter(c => c.domain) },
             '',
@@ -2215,6 +2243,7 @@ export default class Interpreter extends EventEmitter {
                 this.log(`[${i + 1}/${searchResults.length}] Scraping: ${result.url}`, Level.LOG);
 
                 await this.addScrapeCookies(page, { cookies: searchScrapeOptions.cookies?.filter(c => !c.domain) }, result.url);
+                setSearchHeaderScope(result.url);
 
                 await page.goto(result.url, {
                   waitUntil: this.getNavigationWaitStrategy(),
