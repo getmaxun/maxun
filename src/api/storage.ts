@@ -5,6 +5,7 @@ import { ScheduleSettings } from "../components/robot/pages/ScheduleSettingsPage
 import { CreateRunResponse, ScheduleRunResponse } from "../pages/MainPage";
 import { apiUrl } from "../apiConfig";
 import { OutputFormats } from "../constants/outputFormats";
+import { PageScrapeOptions, ScrapeOptions } from "../constants/scrapeOptions";
 
 interface CredentialInfo {
   value: string;
@@ -37,7 +38,8 @@ export const createScrapeRobot = async (
   promptLlmProvider?: 'anthropic' | 'openai' | 'ollama',
   promptLlmModel?: string,
   promptLlmApiKey?: string,
-  promptLlmBaseUrl?: string
+  promptLlmBaseUrl?: string,
+  scrapeOptions?: ScrapeOptions
 ): Promise<any> => {
   try {
     const response = await axios.post(
@@ -46,6 +48,7 @@ export const createScrapeRobot = async (
         url,
         name,
         formats,
+        ...(scrapeOptions ? { scrapeOptions } : {}),
         ...(promptInstructions ? { promptInstructions } : {}),
         ...(promptLlmProvider ? { promptLlmProvider } : {}),
         ...(promptLlmModel ? { promptLlmModel } : {}),
@@ -124,6 +127,8 @@ export const updateRecording = async (id: string, data: {
   promptLlmModel?: string;
   promptLlmApiKey?: string;
   promptLlmBaseUrl?: string;
+  /** Scrape robots only; null clears the options. */
+  scrapeOptions?: ScrapeOptions | null;
 }): Promise<boolean> => {
   try {
     const response = await axios.put(`${apiUrl}/storage/recordings/${id}`, data);
@@ -429,6 +434,7 @@ export const createCrawlRobot = async (
     useSitemap: boolean;
     followLinks: boolean;
     respectRobots: boolean;
+    scrapeOptions?: PageScrapeOptions;
   },
   formats: string[] = ['markdown'],
   promptLlmProvider?: 'anthropic' | 'openai' | 'ollama',
@@ -618,6 +624,7 @@ export const createSearchRobot = async (
       lang?: string;
     };
     mode: 'discover' | 'scrape';
+    scrapeOptions?: PageScrapeOptions;
   },
   formats?: OutputFormats[],
   promptLlmProvider?: 'anthropic' | 'openai' | 'ollama',

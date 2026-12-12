@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   TextField,
@@ -22,6 +22,15 @@ import { useGlobalInfoStore, useCacheInvalidation } from "../../../context/globa
 import { getStoredRecording, updateRecording, replaceDocumentFile } from "../../../api/storage";
 import { WhereWhatPair } from "maxun-core";
 import { RobotConfigPage } from "./RobotConfigPage";
+import { ScrapeOptionsFields } from "./ScrapeOptionsFields";
+import {
+  buildScrapeOptions,
+  EMPTY_SCRAPE_OPTIONS_FORM,
+  PageScrapeOptions,
+  ScrapeOptions,
+  ScrapeOptionsForm,
+  scrapeOptionsToForm,
+} from "../../../constants/scrapeOptions";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   DEFAULT_OUTPUT_FORMATS,
@@ -128,6 +137,7 @@ interface RobotMeta {
   type?: 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse';
   url?: string;
   formats?: OutputFormats[];
+  scrapeOptions?: ScrapeOptions;
   isLLM?: boolean;
   promptInstructions?: string;
   promptLlmProvider?: LlmProvider;
@@ -212,6 +222,7 @@ interface CrawlConfig {
   excludePaths?: string[];
   includePaths?: string[];
   respectRobots?: boolean;
+  scrapeOptions?: PageScrapeOptions;
 }
 
 interface SearchConfig {
@@ -220,6 +231,7 @@ interface SearchConfig {
   query?: string;
   filters?: Record<string, any>;
   provider?: string;
+  scrapeOptions?: PageScrapeOptions;
 }
 
 export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
@@ -247,6 +259,12 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
   const [searchOutputFormats, setSearchOutputFormats] = useState<OutputFormats[]>(DEFAULT_OUTPUT_FORMATS);
   const [scrapeOutputFormats, setScrapeOutputFormats] = useState<OutputFormats[]>(DEFAULT_OUTPUT_FORMATS);
   const [showCrawlAdvanced, setShowCrawlAdvanced] = useState(false);
+  /** Page configuration: the scrape robot's options, or the crawl / search config's per-page options. */
+  const [scrapeOptionsForm, setScrapeOptionsForm] = useState<ScrapeOptionsForm>(EMPTY_SCRAPE_OPTIONS_FORM);
+  // Robot whose stored options the form was filled from; local edits to `robot`
+  // (name, URL, ...) must not reset the form.
+  const scrapeOptionsLoadedFor = useRef<string | null>(null);
+  const [showScrapeOptions, setShowScrapeOptions] = useState(false);
   const [replacementFile, setReplacementFile] = useState<File | null>(null);
   const [isReplacingFile, setIsReplacingFile] = useState(false);
 
@@ -346,6 +364,20 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
           filteredFormats.length > 0 ? filteredFormats : DEFAULT_OUTPUT_FORMATS
         );
       }
+
+      const type = robot.recording_meta?.type;
+      const loadedKey = robot.recording_meta?.id ?? null;
+      if (scrapeOptionsLoadedFor.current === loadedKey) {
+        // already initialised from this robot's stored options
+      } else if (type === 'scrape') {
+        setScrapeOptionsForm(scrapeOptionsToForm(robot.recording_meta?.scrapeOptions));
+      } else if (type === 'crawl' || type === 'search') {
+        const action = robot.recording.workflow
+          .flatMap((pair: any) => pair.what || [])
+          .find((a: any) => a?.action === type);
+        setScrapeOptionsForm(scrapeOptionsToForm(action?.args?.[0]?.scrapeOptions));
+      }
+      scrapeOptionsLoadedFor.current = loadedKey;
     }
 
     const meta = robot.recording_meta;
@@ -563,6 +595,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     if (recordingId) {
       try {
         const robot = await getStoredRecording(recordingId);
+        scrapeOptionsLoadedFor.current = null; // fresh server data: refill the options form
         setRobot(robot);
       } catch (error) {
         notify("error", t("robot_edit.notifications.update_failed"));
@@ -1257,6 +1290,34 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     );
   };
 
+  const renderScrapeOptionsFields = () => {
+    const robotType = robot?.recording_meta.type;
+    const applies = robotType === 'scrape' || robotType === 'crawl' ||
+      (robotType === 'search' && (searchConfig.mode || 'discover') === 'scrape');
+    if (!applies) return null;
+    const allowMobile = robotType === 'scrape';
+
+    return (
+      <Box sx={{ mb: 2 }}>
+        <Button
+          type="button"
+          onClick={() => setShowScrapeOptions((open) => !open)}
+          sx={{ textTransform: 'none', px: 0, mb: 1 }}
+        >
+          {showScrapeOptions ? 'Hide page configuration' : 'Page configuration'}
+        </Button>
+        <Collapse in={showScrapeOptions}>
+          <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 1 }}>
+            {robotType === 'scrape'
+              ? 'How the page is loaded and which parts of it are kept.'
+              : 'Applied to every page this robot visits.'}
+          </Typography>
+          <ScrapeOptionsFields value={scrapeOptionsForm} onChange={setScrapeOptionsForm} allowMobile={allowMobile} />
+        </Collapse>
+      </Box>
+    );
+  };
+
   const renderScrapeOutputFormatsField = () => {
     const robotType = robot?.recording_meta.type;
     if (robotType !== 'scrape') return null;
@@ -1550,6 +1611,22 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
       return;
     }
 
+    const pageOptionsApply = type === 'scrape' || type === 'crawl' ||
+      (type === 'search' && (searchConfig.mode || 'discover') === 'scrape');
+    const { options: builtScrapeOptions, error: scrapeOptionsError } = pageOptionsApply
+      ? buildScrapeOptions(scrapeOptionsForm, { allowMobile: type === 'scrape' })
+      : { options: undefined, error: undefined };
+    if (scrapeOptionsError) {
+      setShowScrapeOptions(true);
+      notify("error", scrapeOptionsError);
+      return;
+    }
+    /** A crawl / search config with the edited per-page options (removed when none are set). */
+    const withPageOptions = <T extends { scrapeOptions?: PageScrapeOptions }>(config: T): T => {
+      const { scrapeOptions: _previous, ...rest } = config;
+      return (builtScrapeOptions ? { ...rest, scrapeOptions: builtScrapeOptions } : rest) as T;
+    };
+
     setIsLoading(true);
     try {
       const credentialsForPayload = Object.entries(credentials).reduce(
@@ -1578,7 +1655,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               if (action.action === 'crawl') {
                 return {
                   ...action,
-                  args: [{ ...crawlConfig }]
+                  args: [withPageOptions({ ...crawlConfig })]
                 };
               }
               return action;
@@ -1598,7 +1675,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
                 return {
                   ...action,
                   args: [{
-                    ...searchConfig,
+                    ...withPageOptions(searchConfig),
                     provider: 'duckduckgo'
                   }]
                 };
@@ -1628,6 +1705,10 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               ? scrapeOutputFormats
               : undefined,
       };
+
+      if (type === 'scrape') {
+        payload.scrapeOptions = builtScrapeOptions ?? null;
+      }
 
       if (shouldShowLlmConfig()) {
         payload.promptLlmProvider = llmProvider;
@@ -1706,6 +1787,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               {renderCrawlConfigFields()}
               {renderSearchConfigFields()}
               {renderScrapeOutputFormatsField()}
+              {renderScrapeOptionsFields()}
 
               {!isAgentRobot && renderScrapeListLimitFields()}
               {!isAgentRobot && renderActionNameFields()}
