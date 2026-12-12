@@ -30,6 +30,7 @@ import { checkAiExtractInput } from '../sdk/aiExtract/target';
 import { normalizeRobotUrl, normalizeAndValidateRobotUrl, normalizeWorkflowUrls, applyWorkflowLimits } from '../utils/robot-updates';
 import { validateNavigationUrl } from '../utils/navigation-guard';
 import { validateScrapeOptions, validateConfigScrapeOptions, validateWorkflowScrapeOptions, checkWorkflowPageWaitBudget, validationErrorBody } from '../utils/scrapeOptions';
+import { validateCrawlOptions, validateWorkflowCrawlOptions, crawlConfigIdentity } from '../utils/crawl-options';
 import { validateRequiredLlmConfig, formatsRequireLlm, readLlmConfig, toPromptLlmMeta } from '../utils/llm-config-validation';
 import multer from 'multer';
 import { MAX_FILE_SIZE_BYTES } from '../workflow-management/classes/DocumentInterpreter';
@@ -527,6 +528,10 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
 
         if (workflowTouched) {
             // On the final workflow, after the replacement and every limit patch.
+            const crawlOptionsError = validateWorkflowCrawlOptions(workflow);
+            if (crawlOptionsError) {
+                return res.status(400).json({ error: crawlOptionsError });
+            }
             if (updates.workflow || (Array.isArray(updates.limits) && updates.limits.length > 0)) {
                 const waitBudget = checkWorkflowPageWaitBudget(workflow);
                 if (!waitBudget.ok) return res.status(400).json(validationErrorBody(waitBudget));
@@ -1291,9 +1296,15 @@ router.post("/sdk/crawl", requireAPIKey, async (req: AuthenticatedRequest, res: 
             });
         }
 
-        const validatedCrawlConfig = validateConfigScrapeOptions(crawlConfig, 'crawlConfig', { unknownKeys: 'reject' });
-        if (!validatedCrawlConfig.ok) return res.status(400).json(validationErrorBody(validatedCrawlConfig));
-        crawlConfig = validatedCrawlConfig.value;
+        const scrapeValidated = validateConfigScrapeOptions(crawlConfig, 'crawlConfig', { unknownKeys: 'reject' });
+        if (!scrapeValidated.ok) return res.status(400).json(validationErrorBody(scrapeValidated));
+        crawlConfig = scrapeValidated.value;
+
+        const crawlOptions = validateCrawlOptions(crawlConfig, 'crawlConfig');
+        if (!crawlOptions.ok) {
+            return res.status(400).json({ error: crawlOptions.error });
+        }
+        const validatedCrawlConfig = crawlOptions.value;
 
         const { validFormats: requestedFormats, invalidFormats, wasProvided } = parseOutputFormats(formats);
         if (invalidFormats.length > 0) {
@@ -1322,10 +1333,15 @@ router.post("/sdk/crawl", requireAPIKey, async (req: AuthenticatedRequest, res: 
 
         const existingRobot = await findExistingRobotByName(robotName, user.id);
         if (existingRobot) {
-            const existingCrawlArgs = existingRobot.recording?.workflow?.[0]?.what?.[0]?.args?.[0] || {};
+            const storedCrawlArgs = existingRobot.recording?.workflow?.[0]?.what?.[0]?.args?.[0] || {};
+            // Normalize the stored config the same way as the request so equivalent
+            // configs (e.g. a stored null/default option) still match.
+            const normalizedStored = validateCrawlOptions(storedCrawlArgs, 'crawlConfig');
+            const existingCrawlArgs = normalizedStored.ok ? normalizedStored.value : storedCrawlArgs;
             const sameType = existingRobot.recording_meta?.type === 'crawl';
             const sameUrl = normalizeUrl(existingRobot.recording_meta?.url || '') === normalizeUrl(normalizedUrl);
-            const sameConfig = stableStringify(existingCrawlArgs) === stableStringify(crawlConfig);
+            // Options left at their default count as omitted (crawlConfigIdentity).
+            const sameConfig = stableStringify(crawlConfigIdentity(existingCrawlArgs)) === stableStringify(crawlConfigIdentity(validatedCrawlConfig));
             const sameFormats = JSON.stringify([...(existingRobot.recording_meta?.formats || [])].sort()) === JSON.stringify([...crawlFormats].sort());
 
             if (sameType && sameUrl && sameConfig && sameFormats) {
@@ -1362,7 +1378,7 @@ router.post("/sdk/crawl", requireAPIKey, async (req: AuthenticatedRequest, res: 
                         what: [
                             {
                                 action: 'crawl',
-                                args: [crawlConfig],
+                                args: [validatedCrawlConfig],
                                 name: 'Crawl'
                             }
                         ]
@@ -1392,7 +1408,7 @@ router.post("/sdk/crawl", requireAPIKey, async (req: AuthenticatedRequest, res: 
             robotName: robotName,
             url: normalizedUrl,
             robotType: 'crawl',
-            crawlConfig: crawlConfig,
+            crawlConfig: validatedCrawlConfig,
             source: 'sdk',
             robot_meta: robot.recording_meta,
             recording: robot.recording,

@@ -38,7 +38,8 @@ for (const [name, content, expected] of cases) {
     const output = await parseMarkdown(`<article><h1>Code examples</h1><p>These examples document the exact source text to copy into a program. Its literal strings and whitespace must remain intact.</p>${content}<p>Read more (opens in a new window).</p></article>`);
     assert.ok(output.includes(expected), output);
     assert.ok(!output.includes('(opens in a new window)'), output);
-    assert.ok(!output.includes('\uE000'), output);
+    // Code markers start with \u0001 and end with \u0002 (see parseMarkdown).
+    assert.ok(!/[\u0001\u0002]/.test(output), output);
   });
 }
 

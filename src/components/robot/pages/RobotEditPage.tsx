@@ -32,6 +32,7 @@ import {
   scrapeOptionsToForm,
 } from "../../../constants/scrapeOptions";
 import { useNavigate, useLocation } from "react-router-dom";
+import { ConcurrencyField, CRAWL_CONCURRENCY_DEFAULT } from './CrawlOptionsFields';
 import {
   DEFAULT_OUTPUT_FORMATS,
   OUTPUT_FORMAT_LABELS,
@@ -223,6 +224,9 @@ interface CrawlConfig {
   includePaths?: string[];
   respectRobots?: boolean;
   scrapeOptions?: PageScrapeOptions;
+  allowExternalLinks?: boolean;
+  ignoreQueryParameters?: boolean;
+  concurrency?: number;
 }
 
 interface SearchConfig {
@@ -313,6 +317,10 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     getRobot();
   }, []);
 
+  // Crawl options are edited locally; only load them from the workflow once per
+  // recording so metadata edits (which replace `robot`) don't discard unsaved changes.
+  const crawlConfigLoadedFor = useRef<string | null>(null);
+
   useEffect(() => {
     if (!robot) return;
 
@@ -324,7 +332,11 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
       setCredentialGroups(groupCredentialsByType(extractedCredentials));
 
       findScrapeListLimits(robot.recording.workflow);
-      extractCrawlConfig(robot.recording.workflow);
+      const recordingId = robot.recording_meta?.id ?? null;
+      if (crawlConfigLoadedFor.current !== recordingId) {
+        crawlConfigLoadedFor.current = recordingId;
+        extractCrawlConfig(robot.recording.workflow);
+      }
       extractSearchConfig(robot.recording.workflow);
 
       const rawFormats = Array.isArray(robot.recording_meta?.formats)
@@ -1122,6 +1134,13 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               helperText="Skip URLs matching these paths (comma-separated)"
             />
 
+            <ConcurrencyField
+              size="medium"
+              value={crawlConfig.concurrency ?? CRAWL_CONCURRENCY_DEFAULT}
+              onChange={(value) => setCrawlConfig((prev) => ({ ...prev, concurrency: value === CRAWL_CONCURRENCY_DEFAULT ? undefined : value }))}
+              sx={{ mb: 2 }}
+            />
+
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
               <FormControlLabel
                 control={
@@ -1149,6 +1168,24 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
                   />
                 }
                 label="Respect robots.txt"
+              />
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={crawlConfig.allowExternalLinks ?? false}
+                    onChange={(e) => setCrawlConfig((prev) => ({ ...prev, allowExternalLinks: e.target.checked || undefined }))}
+                  />
+                }
+                label="Allow external links (follow links to other domains)"
+              />
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={crawlConfig.ignoreQueryParameters ?? false}
+                    onChange={(e) => setCrawlConfig((prev) => ({ ...prev, ignoreQueryParameters: e.target.checked || undefined }))}
+                  />
+                }
+                label="Ignore query parameters (URLs differing only in ?query are one page)"
               />
             </Box>
           </Box>

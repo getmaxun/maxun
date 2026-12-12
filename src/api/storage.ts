@@ -435,6 +435,9 @@ export const createCrawlRobot = async (
     followLinks: boolean;
     respectRobots: boolean;
     scrapeOptions?: PageScrapeOptions;
+    allowExternalLinks?: boolean;
+    ignoreQueryParameters?: boolean;
+    concurrency?: number;
   },
   formats: string[] = ['markdown'],
   promptLlmProvider?: 'anthropic' | 'openai' | 'ollama',

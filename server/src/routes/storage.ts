@@ -37,6 +37,7 @@ import { normalizeDocumentMimeType } from '../utils/document/documentFile';
 import { validateRequiredLlmConfig, formatsRequireLlm, readLlmConfig } from '../utils/llm-config-validation';
 import { validateScrapeOptions, validateConfigScrapeOptions, validateWorkflowScrapeOptions, checkWorkflowPageWaitBudget, validationErrorBody } from '../utils/scrapeOptions';
 import { findPreviousSuccessfulRun, serializeCapturedText } from '../utils/run-comparison';
+import { validateCrawlOptions, validateWorkflowCrawlOptions } from '../utils/crawl-options';
 
 export const router = Router();
 
@@ -461,6 +462,10 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
       const validatedWorkflow = validateWorkflowScrapeOptions(workflow, { unknownKeys: 'strip', skipWaitBudget: true });
       if (!validatedWorkflow.ok) return res.status(400).json(validationErrorBody(validatedWorkflow));
       workflow = validatedWorkflow.value;
+      const crawlOptionsError = validateWorkflowCrawlOptions(workflow, false);
+      if (crawlOptionsError) {
+        return res.status(400).json({ error: crawlOptionsError });
+      }
     }
 
     if (targetUrl) {
@@ -1990,9 +1995,14 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
       return res.status(400).json({ error: 'URL and crawl configuration are required.' });
     }
 
-    const validatedCrawlConfig = validateConfigScrapeOptions(req.body.crawlConfig, 'crawlConfig', { unknownKeys: 'strip' });
-    if (!validatedCrawlConfig.ok) return res.status(400).json(validationErrorBody(validatedCrawlConfig));
-    const crawlConfig = validatedCrawlConfig.value;
+    const scrapeValidated = validateConfigScrapeOptions(req.body.crawlConfig, 'crawlConfig', { unknownKeys: 'strip' });
+    if (!scrapeValidated.ok) return res.status(400).json(validationErrorBody(scrapeValidated));
+
+    const crawlOptions = validateCrawlOptions(scrapeValidated.value, 'crawlConfig', false);
+    if (!crawlOptions.ok) {
+      return res.status(400).json({ error: crawlOptions.error });
+    }
+    const validatedCrawlConfig = crawlOptions.value;
 
     if (!req.user) {
       return res.status(401).send({ error: 'Unauthorized' });
@@ -2065,7 +2075,7 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
               { action: 'flag', args: ['generated'] },
               {
                 action: 'crawl',
-                args: [crawlConfig],
+                args: [validatedCrawlConfig],
                 name: 'Crawl'
               }
             ]
@@ -2108,7 +2118,7 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
       robotName: robotName,
       url: normalizedUrl,
       robotType: 'crawl',
-      crawlConfig: crawlConfig,
+      crawlConfig: validatedCrawlConfig,
       robot_meta: sanitizedCrawl.recording_meta,
       recording: sanitizedCrawl.recording,
     });
