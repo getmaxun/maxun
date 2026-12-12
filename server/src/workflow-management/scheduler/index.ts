@@ -16,7 +16,7 @@ import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPa
 import { executeBrowserAgent } from "../../sdk/browserAgent";
 import { processRobotOutputFormats } from "../../utils/output-post-processor";
 import { safeDecrypt } from "../../utils/auth";
-import { getInterpretationFailureReason, hasExpectedRobotOutput } from "../../utils/output-validation";
+import { getInterpretationFailureReason, hasExpectedRobotOutput, hasRequestedScrapeOutput, noScrapeOutputError } from "../../utils/output-validation";
 import { addJob } from '../../storage/graphileWorker';
 import { QUEUE_NAMES } from '../../task-runner';
 import { compareExtractRunWithPrevious, compareRunOutputsWithPrevious } from '../../utils/run-comparison';
@@ -488,6 +488,11 @@ async function executeRun(id: string, userId: string) {
           }
         }
         
+        // Every requested capture failed: report the run as failed, not as an empty success.
+        if (!hasRequestedScrapeOutput(formats, serializableOutput, binaryOutput)) {
+          throw noScrapeOutputError(formats);
+        }
+
         const [stillRunningCount] = await Run.update({
           log: `${formats.join(', ')} conversion completed successfully`,
           hasChanges: false,

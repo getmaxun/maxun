@@ -17,6 +17,7 @@ import { addAirtableUpdateTask, processAirtableUpdates } from "../workflow-manag
 import { sendWebhook } from "../routes/webhook";
 import { convertPageToHTML, convertPageToLinks, convertPageToMarkdown, convertPageToRawHtml, convertPageToScreenshot, convertPageToText } from '../markdownify/scrape';
 import { safeDecrypt } from '../utils/auth';
+import { hasRequestedScrapeOutput, noScrapeOutputError } from '../utils/output-validation';
 import { mintInternalSocketToken } from '../socket-connection/socketAuth';
 import { executeBrowserAgent } from '../sdk/browserAgent';
 import { OutputFormats } from '../constants/output-formats';
@@ -960,6 +961,11 @@ async function executeRun(id: string, userId: string) {
                         logger.log('warn', `Smart query failed for API scrape run ${plainRun.runId}: ${agentErr.message}`);
                         serializableOutput.promptResult = [{ content: `Smart query failed: ${agentErr.message}`, steps: [] }];
                     }
+                }
+
+                // Every requested capture failed: report the run as failed, not as an empty success.
+                if (!hasRequestedScrapeOutput(formats, serializableOutput, binaryOutput)) {
+                    throw noScrapeOutputError(formats);
                 }
 
                 const finishedAt = new Date().toLocaleString();

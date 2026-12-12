@@ -22,7 +22,7 @@ import { BinaryOutputService } from './storage/mino';
 import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToRawHtml, convertPageToScreenshot, convertPageToText } from './markdownify/scrape';
 import { executeBrowserAgent } from './sdk/browserAgent';
 import { processRobotOutputFormats } from './utils/output-post-processor';
-import { getInterpretationFailureReason, hasExpectedRobotOutput, flushReloadAndCheckPartialOutput } from './utils/output-validation';
+import { getInterpretationFailureReason, hasExpectedRobotOutput, flushReloadAndCheckPartialOutput, hasRequestedScrapeOutput, noScrapeOutputError } from './utils/output-validation';
 import { handleRunRecording } from './workflow-management/scheduler';
 import { compareExtractRunWithPrevious, compareRunOutputsWithPrevious } from './utils/run-comparison';
 import dotenv from 'dotenv';
@@ -347,6 +347,11 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
               logger.log('warn', `Smart query failed for run ${data.runId}: ${agentError.message}`);
               serializableOutput.promptResult = [{ content: `Smart query failed: ${agentError.message}`, steps: [] }];
             }
+          }
+
+          // Every requested capture failed: report the run as failed, not as an empty success.
+          if (!hasRequestedScrapeOutput(formats, serializableOutput, binaryOutput)) {
+            throw noScrapeOutputError(formats);
           }
 
           const finishedAt = new Date().toLocaleString();
