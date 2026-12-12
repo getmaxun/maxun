@@ -1839,8 +1839,9 @@ router.post("/robots/:id/schedule", requireAPIKey, async (req: Request, res: Res
 
         // Validate inputs and build the cron expression (shared with the dashboard route).
         let cronExpression: string;
+        let normalizedRunEvery: number;
         try {
-            ({ cronExpression } = buildCronExpression({
+            ({ cronExpression, runEvery: normalizedRunEvery } = buildCronExpression({
                 runEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth,
             }));
         } catch (validationError) {
@@ -1860,7 +1861,7 @@ router.post("/robots/:id/schedule", requireAPIKey, async (req: Request, res: Res
         // Single scoped update. No schedulerClaimedAt key => any stale claim is cleared.
         await robot.update({
             schedule: {
-                runEvery,
+                runEvery: normalizedRunEvery,
                 runEveryUnit,
                 startFrom,
                 dayOfMonth,
