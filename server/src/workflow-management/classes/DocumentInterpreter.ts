@@ -1773,7 +1773,7 @@ export class DocumentInterpreter {
 
   private static async parseXLSX(buffer: Buffer): Promise<ParsedDocument>{
 
-    // conver the excel file into a Javascript object called "workbook"
+    // convert the excel file into a Javascript object called "workbook"
     const workbook = XLSX.read(buffer, {
       type: 'buffer',
       cellDates: true,

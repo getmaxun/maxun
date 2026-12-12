@@ -33,7 +33,7 @@ declare global {
 
 
 /**
- * Defines optional intepreter options (passed in constructor)
+ * Defines optional interpreter options (passed in constructor)
  */
 interface InterpreterOptions {
   mode?: string;
@@ -44,7 +44,7 @@ interface InterpreterOptions {
   debug: boolean;
   type?: 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse';
   /**
-   * This outputs the user's pereference for screenshooting a website
+   * This outputs the user's preference for screenshooting a website
    * This let's the crawl/search capture the screenshot during the first pass instead
    * of having to go and revisit every page afterwards (#1105). This reduces our 2N scan time.
    */
