@@ -352,6 +352,24 @@ export async function convertPageToText(url: string, page: Page): Promise<string
 }
 
 /**
+ * Returns the target page's full rendered HTML with no cleaning (the rawHtml format).
+ * Navigates and waits for readiness like the other formats, so it works when
+ * rawHtml is the only format requested.
+ * @param url - The URL to read
+ * @param page - Existing Playwright page instance to use
+ */
+export async function convertPageToRawHtml(url: string, page: Page): Promise<string> {
+  try {
+    logger.log('info', `[Scrape] Capturing raw HTML of ${url}`);
+    await preparePage(page, url);
+    return await page.content();
+  } catch (error: any) {
+    logger.error(`[Scrape] Error during raw HTML capture: ${error.message}`);
+    throw error;
+  }
+}
+
+/**
  * Returns the page's absolute http(s) links, de-duplicated in document order.
  * @param url - The URL to read
  * @param page - Existing Playwright page instance to use

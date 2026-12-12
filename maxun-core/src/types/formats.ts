@@ -1,6 +1,7 @@
 export const OUTPUT_FORMAT_OPTIONS = [
   'markdown',
   'html',
+  'rawHtml',
   'text',
   'links',
   'summary',
@@ -18,6 +19,7 @@ export type OutputFormat = (typeof OUTPUT_FORMAT_OPTIONS)[number];
 export const HEAVY_RENDER_FORMATS: readonly OutputFormat[] = [
   'markdown',
   'html',
+  'rawHtml',
   'text',
   'summary',
   'screenshot-visible',
