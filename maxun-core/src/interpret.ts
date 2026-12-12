@@ -824,7 +824,9 @@ export default class Interpreter extends EventEmitter {
     let host = '';
     try { host = new URL(targetUrl).hostname; } catch {}
     for (const cookie of opts.cookies) {
-      const domain = cookie.domain || host;
+      // Lowercased as the browser stores it (a leading dot is kept), so the
+      // tracker finds the cookie it replaces and cleanup removes the right one.
+      const domain = (cookie.domain || host).toLowerCase();
       if (!domain) continue;
       const path = cookie.path || '/';
       const key = JSON.stringify([cookie.name, domain, path]);

@@ -130,7 +130,7 @@ async function applyRequestOptions(page: Page, options: ScrapeOptions, targetUrl
     let host = '';
     try { host = new URL(targetUrl).hostname; } catch {}
     for (const cookie of options.cookies) {
-      const domain = cookie.domain || host;
+      const domain = (cookie.domain || host).toLowerCase();
       if (!domain) continue;
       await page.context().addCookies([{ name: cookie.name, value: cookie.value, domain, path: cookie.path || '/' }])
         .catch((err: any) => logger.log('warn', `[Scrape] Cookie "${cookie.name}" could not be set: ${err?.message}`));
