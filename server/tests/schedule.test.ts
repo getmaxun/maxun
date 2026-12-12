@@ -33,3 +33,47 @@ for (const { runEvery, end, expected } of cases) {
     );
   });
 }
+
+test('accepts runEvery sent as a numeric string', () => {
+  const { cronExpression, runEvery } = buildCronExpression({
+    runEvery: '2',
+    runEveryUnit: 'HOURS',
+    startFrom: 'MONDAY',
+    atTimeStart: '09:30',
+    atTimeEnd: '13:30',
+    timezone: 'UTC',
+  });
+  assert.equal(cronExpression, '30 9,11,13 * * *');
+  // Routes store this value, so a numeric string must come back as a number.
+  assert.equal(runEvery, 2);
+});
+
+for (const runEvery of ['', 'abc', '1.5', '0x2', '1e1', 0, -1, true, false, [2], {}]) {
+  test(`rejects hourly runEvery ${JSON.stringify(runEvery)}`, () => {
+    assert.throws(() => buildCronExpression({
+      runEvery,
+      runEveryUnit: 'HOURS',
+      startFrom: 'MONDAY',
+      atTimeStart: '09:30',
+      atTimeEnd: '13:30',
+      timezone: 'UTC',
+    }), /Invalid interval|Missing required/);
+  });
+}
+
+for (const runEveryUnit of ['MINUTES', 'DAYS', 'WEEKS', 'MONTHS'] as const) {
+  test(`${runEveryUnit}: returns runEvery as a number and rejects non-intervals`, () => {
+    const input = {
+      runEveryUnit,
+      startFrom: 'MONDAY',
+      atTimeStart: '09:30',
+      atTimeEnd: '13:30',
+      timezone: 'UTC',
+      dayOfMonth: '5',
+    };
+    assert.equal(buildCronExpression({ ...input, runEvery: '1' }).runEvery, 1);
+    for (const runEvery of ['', '1.5', '1e1', 0, -1, 1.5, true, [1], {}]) {
+      assert.throws(() => buildCronExpression({ ...input, runEvery }), /Invalid interval/);
+    }
+  });
+}
