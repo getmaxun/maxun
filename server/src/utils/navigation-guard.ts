@@ -261,6 +261,16 @@ async function shouldBlockRequestUrl(rawUrl: string): Promise<string | null> {
   }
 }
 
+/**
+ * The in-browser request check, for requests fetched outside the browser on a
+ * page's behalf (e.g. custom-header requests, which bypass context routes).
+ * Returns the reason to block, or null. Honours ALLOW_PRIVATE_NAVIGATION_URLS.
+ */
+export async function checkRequestUrl(rawUrl: string): Promise<string | null> {
+  if (allowPrivateNavigation()) return null;
+  return shouldBlockRequestUrl(rawUrl);
+}
+
 const guardedContexts = new WeakSet<BrowserContext>();
 
 const describeUrl = (rawUrl: string) => {

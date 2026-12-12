@@ -3,6 +3,7 @@ import sequelize from '../storage/db';
 import { WhereWhatPair } from 'maxun-core';
 import { OutputFormats } from '../constants/output-formats';
 import type { AiExtractMeta } from '../sdk/aiExtract/pipeline';
+import type { ScrapeOptions } from '../utils/scrapeOptions';
 
 interface RobotMeta {
   name: string;
@@ -14,6 +15,8 @@ interface RobotMeta {
   type?: 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse';
   url?: string;
   formats?: OutputFormats[];
+  /** Scrape robots: page options (crawl and search robots keep theirs in the workflow config). */
+  scrapeOptions?: ScrapeOptions;
   compareRuns?: boolean;
   isLLM?: boolean;
   prompt?: string;

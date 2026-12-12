@@ -29,6 +29,7 @@ import { Op } from 'sequelize';
 import { checkAiExtractInput } from '../sdk/aiExtract/target';
 import { normalizeRobotUrl, normalizeAndValidateRobotUrl, normalizeWorkflowUrls, applyWorkflowLimits } from '../utils/robot-updates';
 import { validateNavigationUrl } from '../utils/navigation-guard';
+import { validateScrapeOptions, validateConfigScrapeOptions, validateWorkflowScrapeOptions, checkWorkflowPageWaitBudget, validationErrorBody } from '../utils/scrapeOptions';
 import { validateCrawlOptions, validateWorkflowCrawlOptions, crawlConfigIdentity } from '../utils/crawl-options';
 import { validateRequiredLlmConfig, formatsRequireLlm, readLlmConfig, toPromptLlmMeta } from '../utils/llm-config-validation';
 import multer from 'multer';
@@ -123,6 +124,18 @@ const stableStringify = (obj: any): string => JSON.stringify(sortDeep(obj));
 /**
  * Create a new robot programmatically
  * POST /api/sdk/robots
+ *
+ * Scrape robots take `meta.scrapeOptions`; crawl and search robots take
+ * `scrapeOptions` inside their crawl / search action config.
+ *
+ * Scrape options (all optional; omitted = default behaviour):
+ *   onlyMainContent (boolean, default true), waitFor (ms, 0-60000),
+ *   waitForSelector (CSS, <=500 chars), timeout (ms, 1000-120000, default 30000),
+ *   includeTags / excludeTags (CSS selectors, max 50, each <=500 chars),
+ *   headers (max 50, values <=4096 chars; Host, Content-Length, Cookie not allowed),
+ *   cookies ([{ name, value, domain?, path? }], max 100; domain defaults to the target host),
+ *   blockAds (boolean), mobile (boolean, scrape robots only: 390x844 viewport and mobile user agent).
+ * Unknown option keys are rejected with 400 { error, field, allowedKeys }.
  */
 router.post("/sdk/robots", requireAPIKey, async (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -179,6 +192,28 @@ router.post("/sdk/robots", requireAPIKey, async (req: AuthenticatedRequest, res:
             extractedUrl = enrichResult.url ? normalizeRobotUrl(enrichResult.url) : undefined;
         }
 
+        // Scrape options: meta.scrapeOptions on scrape robots, the crawl / search
+        // config's scrapeOptions on crawl and search robots. Unknown keys -> 400.
+        let scrapeOptions: any;
+        if ((workflowFile.meta as any).scrapeOptions !== undefined) {
+            if (type !== 'scrape') {
+                return res.status(400).json({
+                    error: "meta.scrapeOptions is only supported on scrape robots; crawl and search robots take scrapeOptions in their crawl / search config",
+                    field: 'meta.scrapeOptions',
+                });
+            }
+            const validated = validateScrapeOptions((workflowFile.meta as any).scrapeOptions, { unknownKeys: 'reject', field: 'meta.scrapeOptions' });
+            if (!validated.ok) return res.status(400).json(validationErrorBody(validated));
+            scrapeOptions = validated.value;
+        }
+        // Checked for every workflow (the helper only looks at crawl / search
+        // actions), so a missing or different meta.type cannot skip it.
+        {
+            const validatedWorkflow = validateWorkflowScrapeOptions(enrichedWorkflow, { unknownKeys: 'reject' });
+            if (!validatedWorkflow.ok) return res.status(400).json(validationErrorBody(validatedWorkflow));
+            enrichedWorkflow = validatedWorkflow.value;
+        }
+
         const rawFormats = (workflowFile.meta as any).formats;
         const compareRuns = (workflowFile.meta as any).compareRuns;
         if (compareRuns !== undefined && typeof compareRuns !== 'boolean') {
@@ -224,8 +259,11 @@ router.post("/sdk/robots", requireAPIKey, async (req: AuthenticatedRequest, res:
                 ? JSON.stringify([...(meta.formats || [])].sort()) === JSON.stringify([...((workflowFile.meta as any).formats || ['markdown'])].sort())
                 : true;
             const sameMonitoring = Boolean(meta.compareRuns) === Boolean(compareRuns);
+            const sameScrapeOptions = type === 'scrape'
+                ? stableStringify((meta as any).scrapeOptions ?? null) === stableStringify(scrapeOptions ?? null)
+                : true;
 
-            if (sameType && sameUrl && sameFormats && sameMonitoring) {
+            if (sameType && sameUrl && sameFormats && sameMonitoring && sameScrapeOptions) {
                 return res.status(200).json({
                     data: existingRobot,
                     message: "Existing robot returned",
@@ -267,6 +305,7 @@ router.post("/sdk/robots", requireAPIKey, async (req: AuthenticatedRequest, res:
             type,
             url: extractedUrl,
             formats: normalizedFormats,
+            ...(scrapeOptions ? { scrapeOptions } : {}),
             ...(compareRuns !== undefined ? { compareRuns } : {}),
             isLLM: (workflowFile.meta as any).isLLM,
             ...(promptInstructionsForMeta ? { promptInstructions: promptInstructionsForMeta } : {}),
@@ -363,6 +402,10 @@ router.get("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
 /**
  * Update a robot
  * PUT /api/sdk/robots/:id
+ *
+ * `meta.scrapeOptions` (scrape robots only) replaces the stored options; null
+ * or {} clears them. Crawl / search options are updated through `workflow`.
+ * Unknown option keys are rejected with 400.
  */
 router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -396,6 +439,13 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
                 : JSON.parse(JSON.stringify(robot.recording?.workflow || []));
         } catch {
             return res.status(400).json({ error: "Invalid URL in workflow" });
+        }
+
+        if (updates.workflow) {
+            // The wait budget is checked once the limit patches below are applied.
+            const validatedWorkflow = validateWorkflowScrapeOptions(workflow, { unknownKeys: 'reject', skipWaitBudget: true });
+            if (!validatedWorkflow.ok) return res.status(400).json(validationErrorBody(validatedWorkflow));
+            workflow = validatedWorkflow.value;
         }
 
         let workflowTouched = Boolean(updates.workflow);
@@ -435,12 +485,28 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
                 workflowTouched = true;
             }
 
+            // meta.scrapeOptions (scrape robots only); null or {} clears it.
+            let metaScrapeOptions: { scrapeOptions?: any } = {};
+            if (updates.meta.scrapeOptions !== undefined) {
+                if (robot.recording_meta?.type !== 'scrape') {
+                    return res.status(400).json({
+                        error: "meta.scrapeOptions is only supported on scrape robots; crawl and search robots take scrapeOptions in their crawl / search config",
+                        field: 'meta.scrapeOptions',
+                    });
+                }
+                const validated = validateScrapeOptions(updates.meta.scrapeOptions, { unknownKeys: 'reject', field: 'meta.scrapeOptions' });
+                if (!validated.ok) return res.status(400).json(validationErrorBody(validated));
+                metaScrapeOptions = { scrapeOptions: validated.value };
+            }
+
             updateData.recording_meta = {
                 ...robot.recording_meta,
                 ...updates.meta,
+                ...metaScrapeOptions,
                 ...(normalizedMetaUrl ? { url: normalizedMetaUrl } : {}),
                 updatedAt: new Date().toISOString()
             };
+            if (updateData.recording_meta.scrapeOptions === undefined) delete updateData.recording_meta.scrapeOptions;
         }
 
         /**
@@ -461,9 +527,14 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
         }
 
         if (workflowTouched) {
+            // On the final workflow, after the replacement and every limit patch.
             const crawlOptionsError = validateWorkflowCrawlOptions(workflow);
             if (crawlOptionsError) {
                 return res.status(400).json({ error: crawlOptionsError });
+            }
+            if (updates.workflow || (Array.isArray(updates.limits) && updates.limits.length > 0)) {
+                const waitBudget = checkWorkflowPageWaitBudget(workflow);
+                if (!waitBudget.ok) return res.status(400).json(validationErrorBody(waitBudget));
             }
             updateData.recording = { ...robot.recording, workflow };
         }
@@ -1185,11 +1256,23 @@ router.post("/sdk/robots/:id/duplicate", requireAPIKey, async (req: Authenticate
 /**
  * Create a crawl robot programmatically
  * POST /api/sdk/crawl
+ *
+ * `crawlConfig.scrapeOptions` applies to every crawled page.
+ *
+ * Scrape options (all optional; omitted = default behaviour):
+ *   onlyMainContent (boolean, default true), waitFor (ms, 0-60000),
+ *   waitForSelector (CSS, <=500 chars), timeout (ms, 1000-120000, default 30000),
+ *   includeTags / excludeTags (CSS selectors, max 50, each <=500 chars),
+ *   headers (max 50, values <=4096 chars; Host, Content-Length, Cookie not allowed),
+ *   cookies ([{ name, value, domain?, path? }], max 100; domain defaults to the target host),
+ *   blockAds (boolean).
+ * Unknown option keys are rejected with 400 { error, field, allowedKeys }.
  */
 router.post("/sdk/crawl", requireAPIKey, async (req: AuthenticatedRequest, res: Response) => {
     try {
         const user = req.user;
-        const { url, name, crawlConfig, formats } = req.body;
+        const { url, name, formats } = req.body;
+        let crawlConfig = req.body.crawlConfig;
         const llmConfigInput = readLlmConfig(req.body);
 
         if (!url || !crawlConfig) {
@@ -1212,6 +1295,10 @@ router.post("/sdk/crawl", requireAPIKey, async (req: AuthenticatedRequest, res: 
                 error: "crawlConfig must be an object"
             });
         }
+
+        const scrapeValidated = validateConfigScrapeOptions(crawlConfig, 'crawlConfig', { unknownKeys: 'reject' });
+        if (!scrapeValidated.ok) return res.status(400).json(validationErrorBody(scrapeValidated));
+        crawlConfig = scrapeValidated.value;
 
         const crawlOptions = validateCrawlOptions(crawlConfig, 'crawlConfig');
         if (!crawlOptions.ok) {
@@ -1344,11 +1431,23 @@ router.post("/sdk/crawl", requireAPIKey, async (req: AuthenticatedRequest, res: 
 /**
  * Create a search robot programmatically
  * POST /api/sdk/search
+ *
+ * `searchConfig.scrapeOptions` applies to every result page in scrape mode.
+ *
+ * Scrape options (all optional; omitted = default behaviour):
+ *   onlyMainContent (boolean, default true), waitFor (ms, 0-60000),
+ *   waitForSelector (CSS, <=500 chars), timeout (ms, 1000-120000, default 30000),
+ *   includeTags / excludeTags (CSS selectors, max 50, each <=500 chars),
+ *   headers (max 50, values <=4096 chars; Host, Content-Length, Cookie not allowed),
+ *   cookies ([{ name, value, domain?, path? }], max 100; domain defaults to the target host),
+ *   blockAds (boolean).
+ * Unknown option keys are rejected with 400 { error, field, allowedKeys }.
  */
 router.post("/sdk/search", requireAPIKey, async (req: AuthenticatedRequest, res: Response) => {
     try {
         const user = req.user;
-        const { name, searchConfig, formats } = req.body;
+        const { name, formats } = req.body;
+        let searchConfig = req.body.searchConfig;
         const llmConfigInput = readLlmConfig(req.body);
 
         if (!searchConfig) {
@@ -1375,6 +1474,15 @@ router.post("/sdk/search", requireAPIKey, async (req: AuthenticatedRequest, res:
             });
         }
 
+        // Before validation, so the wait budget sees the mode that will run.
+        if (searchConfig.outputFormats && Array.isArray(searchConfig.outputFormats) && searchConfig.outputFormats.length > 0) {
+            searchConfig.mode = 'scrape';
+        }
+
+        const validatedSearchConfig = validateConfigScrapeOptions(searchConfig, 'searchConfig', { unknownKeys: 'reject' });
+        if (!validatedSearchConfig.ok) return res.status(400).json(validationErrorBody(validatedSearchConfig));
+        searchConfig = validatedSearchConfig.value;
+
         const { validFormats: requestedFormats, invalidFormats, wasProvided } = parseOutputFormats(formats);
         if (invalidFormats.length > 0) {
             return res.status(400).json({
@@ -1387,10 +1495,6 @@ router.post("/sdk/search", requireAPIKey, async (req: AuthenticatedRequest, res:
             : (requestedFormats.length > 0 ? requestedFormats : [...DEFAULT_OUTPUT_FORMATS]);
 
         searchConfig.provider = 'duckduckgo';
-
-        if (searchConfig.outputFormats && Array.isArray(searchConfig.outputFormats) && searchConfig.outputFormats.length > 0) {
-            searchConfig.mode = 'scrape';
-        }
 
         if (formatsRequireLlm(searchFormats) || formatsRequireLlm(searchConfig.outputFormats)) {
             const llmValidationError = validateRequiredLlmConfig(
