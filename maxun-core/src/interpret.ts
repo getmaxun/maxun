@@ -75,8 +75,9 @@ const PASSIVE_PAGE_METHODS = new Set([
 ]);
 
 /**
- * Engine actions that leave the main page where it is. crawl is included: it
- * seeds from the recorded goto URL itself, and a later crawl may do the same.
+ * Engine actions that leave the main page where it is. crawl is listed so the
+ * recorded goto URL survives until the crawl reads it; the crawl then consumes
+ * it, because it navigates away and a later crawl must start from there.
  */
 const PASSIVE_ENGINE_ACTIONS = new Set([
   'screenshot', 'enqueueLinks', 'scrape', 'scrapeSchema', 'scrapeListAuto', 'scroll', 'flag', 'crawl',
@@ -1366,6 +1367,9 @@ export default class Interpreter extends EventEmitter {
           // may have been redirected (e.g. to a login page); seed from the URL the
           // workflow asked for so the crawl loads it again with the options applied.
           const requestedUrl = this.lastGotoUrl.get(page);
+          // The crawl consumes the recorded URL: it navigates away from it, so a
+          // later crawl must seed from wherever this one leaves the page.
+          this.lastGotoUrl.delete(page);
           const needsRequestOptions = !!(crawlScrapeOptions.headers || crawlScrapeOptions.cookies?.length);
           let baseUrl = needsRequestOptions && requestedUrl ? requestedUrl : page.url();
 
