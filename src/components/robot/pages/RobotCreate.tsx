@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ConcurrencyField, CRAWL_CONCURRENCY_DEFAULT } from './CrawlOptionsFields';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -396,6 +397,9 @@ const RobotCreate: React.FC = () => {
   const [crawlUseSitemap, setCrawlUseSitemap] = useState(true);
   const [crawlFollowLinks, setCrawlFollowLinks] = useState(true);
   const [crawlRespectRobots, setCrawlRespectRobots] = useState(true);
+  const [crawlAllowExternalLinks, setCrawlAllowExternalLinks] = useState(false);
+  const [crawlIgnoreQueryParameters, setCrawlIgnoreQueryParameters] = useState(false);
+  const [crawlConcurrency, setCrawlConcurrency] = useState(CRAWL_CONCURRENCY_DEFAULT);
   const [crawlOutputFormats, setCrawlOutputFormats] = useState<OutputFormats[]>(DEFAULT_OUTPUT_FORMATS);
   const crawlSummaryLlm = useLlmConfig();
 
@@ -778,7 +782,11 @@ const RobotCreate: React.FC = () => {
           excludePaths: crawlExcludePaths ? crawlExcludePaths.split(',').map(p => p.trim()) : [],
           useSitemap: crawlUseSitemap,
           followLinks: crawlFollowLinks,
-          respectRobots: crawlRespectRobots
+          respectRobots: crawlRespectRobots,
+          // Only non-default values are stored; the engine supplies the defaults.
+          ...(crawlAllowExternalLinks ? { allowExternalLinks: true } : {}),
+          ...(crawlIgnoreQueryParameters ? { ignoreQueryParameters: true } : {}),
+          ...(crawlConcurrency !== CRAWL_CONCURRENCY_DEFAULT ? { concurrency: crawlConcurrency } : {}),
         },
         crawlOutputFormats,
         wantsSummary ? crawlSummaryLlm.provider : undefined,
@@ -1245,10 +1253,15 @@ const RobotCreate: React.FC = () => {
                       {...smallFieldProps}
                     />
                   </OptionField>
+                  <OptionField>
+                    <ConcurrencyField value={crawlConcurrency} onChange={setCrawlConcurrency} />
+                  </OptionField>
                 </Box>
                 <OptionRow title="Use the sitemap" description="Find pages listed in the site's sitemap.xml." checked={crawlUseSitemap} onChange={setCrawlUseSitemap} />
                 <OptionRow title="Follow links" description="Discover more pages through the links on each page." checked={crawlFollowLinks} onChange={setCrawlFollowLinks} />
                 <OptionRow title="Respect robots.txt" description="Skip pages the site asks crawlers not to visit." checked={crawlRespectRobots} onChange={setCrawlRespectRobots} />
+                <OptionRow title="Allow external links" description="Also follow links to other domains (still bounded by the page limit and link depth)." checked={crawlAllowExternalLinks} onChange={setCrawlAllowExternalLinks} />
+                <OptionRow title="Ignore query parameters" description="Treat URLs that differ only in their query string as the same page." checked={crawlIgnoreQueryParameters} onChange={setCrawlIgnoreQueryParameters} />
               </OptionsSection>
             </Box>
           </CreatePanel>

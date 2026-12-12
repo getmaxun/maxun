@@ -1,5 +1,5 @@
 /* eslint-disable no-await-in-loop, no-restricted-syntax */
-import { ElementHandle, Page, PageScreenshotOptions } from 'playwright-core';
+import { Download, ElementHandle, Page, PageScreenshotOptions } from 'playwright-core';
 import * as path from 'path';
 
 import { EventEmitter } from 'events';
@@ -11,7 +11,12 @@ import { HEAVY_RENDER_FORMATS } from './types/formats';
 
 import { operators, meta } from './types/logic';
 import { arrayToObject } from './utils/utils';
-import Concurrency from './utils/concurrency';
+import Concurrency, { clampPageConcurrency } from './utils/concurrency';
+import {
+  RobotRules, RobotsPolicy, emptyRobotRules, parseRobotsContent, isAllowedByRobotsRules,
+  isAllowedByRobotsPolicy, robotsPolicyCrawlDelay, robotsPolicyFromResponse,
+} from './utils/robots';
+import { HostThrottle, UrlReservations, insertByDepth, withDeadline } from './utils/crawl';
 import Preprocessor from './preprocessor';
 import log, { Level } from './utils/logger';
 
@@ -1177,6 +1182,12 @@ export default class Interpreter extends EventEmitter {
         useSitemap: boolean;
         followLinks: boolean;
         respectRobots: boolean;
+        /** Follow links to other sites (still bounded by limit/maxDepth, robots.txt and the browser's navigation guard). */
+        allowExternalLinks?: boolean;
+        /** URLs that differ only in their query string are one page. */
+        ignoreQueryParameters?: boolean;
+        /** Pages processed in parallel, 1..10 (default 3). */
+        concurrency?: number;
       }) => {
         if (this.isAborted) {
           this.log('Workflow aborted, stopping crawl', Level.WARN);
@@ -1204,17 +1215,7 @@ export default class Interpreter extends EventEmitter {
           const parsedBase = new URL(baseUrl);
           const baseDomain = parsedBase.hostname;
 
-          interface RobotRules {
-            disallowedPaths: string[];
-            allowedPaths: string[];
-            crawlDelay: number | null;
-          }
-
-          let robotRules: RobotRules = {
-            disallowedPaths: [],
-            allowedPaths: [],
-            crawlDelay: null
-          };
+          let robotRules: RobotRules = emptyRobotRules();
 
           if (crawlConfig.respectRobots) {
             this.log('Fetching robots.txt...', Level.LOG);
@@ -1240,49 +1241,7 @@ export default class Interpreter extends EventEmitter {
               }, robotsUrl);
 
               if (robotsContent) {
-                const lines = robotsContent.split('\n');
-                let isRelevantUserAgent = false;
-                let foundSpecificUserAgent = false;
-
-                for (const line of lines) {
-                  const trimmedLine = line.trim().toLowerCase();
-
-                  if (trimmedLine.startsWith('#') || trimmedLine === '') {
-                    continue;
-                  }
-
-                  const colonIndex = line.indexOf(':');
-                  if (colonIndex === -1) continue;
-
-                  const directive = line.substring(0, colonIndex).trim().toLowerCase();
-                  const value = line.substring(colonIndex + 1).trim();
-
-                  if (directive === 'user-agent') {
-                    const agent = value.toLowerCase();
-                    if (agent === '*' && !foundSpecificUserAgent) {
-                      isRelevantUserAgent = true;
-                    } else if (agent.includes('bot') || agent.includes('crawler') || agent.includes('spider')) {
-                      isRelevantUserAgent = true;
-                      foundSpecificUserAgent = true;
-                    } else {
-                      if (!foundSpecificUserAgent) {
-                        isRelevantUserAgent = false;
-                      }
-                    }
-                  } else if (isRelevantUserAgent) {
-                    if (directive === 'disallow' && value) {
-                      robotRules.disallowedPaths.push(value);
-                    } else if (directive === 'allow' && value) {
-                      robotRules.allowedPaths.push(value);
-                    } else if (directive === 'crawl-delay' && value) {
-                      const delay = parseFloat(value);
-                      if (!isNaN(delay) && delay > 0) {
-                        robotRules.crawlDelay = delay * 1000;
-                      }
-                    }
-                  }
-                }
-
+                robotRules = parseRobotsContent(robotsContent);
                 this.log(`Robots.txt parsed: ${robotRules.disallowedPaths.length} disallowed paths, ${robotRules.allowedPaths.length} allowed paths, crawl-delay: ${robotRules.crawlDelay || 'none'}`, Level.LOG);
               } else {
                 this.log('No robots.txt found or not accessible, proceeding without restrictions', Level.WARN);
@@ -1292,60 +1251,32 @@ export default class Interpreter extends EventEmitter {
             }
           }
 
+          const allowExternalLinks = crawlConfig.allowExternalLinks === true;
+          const ignoreQueryParameters = crawlConfig.ignoreQueryParameters === true;
+
+          const isBaseOrigin = (url: string): boolean => {
+            try { return new URL(url).origin === parsedBase.origin; } catch { return false; }
+          };
+
+          // The start page's robots.txt applies to its own origin; other origins
+          // (subdomains, external links) are checked against their own robots.txt
+          // right before they are visited (see robotsPolicyFor).
           const isUrlAllowedByRobots = (url: string): boolean => {
-            if (!crawlConfig.respectRobots) return true;
-
-            try {
-              const urlObj = new URL(url);
-              const pathname = urlObj.pathname;
-
-              for (const allowedPath of robotRules.allowedPaths) {
-                if (allowedPath === pathname || pathname.startsWith(allowedPath)) {
-                  return true;
-                }
-                if (allowedPath.includes('*')) {
-                  const regex = new RegExp('^' + allowedPath.replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
-                  if (regex.test(pathname)) {
-                    return true;
-                  }
-                }
-              }
-
-              for (const disallowedPath of robotRules.disallowedPaths) {
-                if (disallowedPath === '/') {
-                  return false;
-                }
-                if (pathname.startsWith(disallowedPath)) {
-                  return false;
-                }
-                if (disallowedPath.includes('*')) {
-                  const regex = new RegExp('^' + disallowedPath.replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
-                  if (regex.test(pathname)) {
-                    return false;
-                  }
-                }
-                if (disallowedPath.endsWith('$')) {
-                  const pattern = disallowedPath.slice(0, -1);
-                  if (pathname === pattern || pathname.endsWith(pattern)) {
-                    return false;
-                  }
-                }
-              }
-
-              return true;
-            } catch (error: any) {
-              return true;
-            }
+            if (!crawlConfig.respectRobots || !isBaseOrigin(url)) return true;
+            return isAllowedByRobotsRules(robotRules, url);
           };
 
           const isUrlAllowedByConfig = (url: string): boolean => {
             try {
               const urlObj = new URL(url);
 
-              if (crawlConfig.mode === 'domain') {
+              if (allowExternalLinks) {
+                // Scope (mode) is dropped for discovered links; the other filters still apply.
+                if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') return false;
+              } else if (crawlConfig.mode === 'domain') {
                 if (urlObj.hostname !== baseDomain) return false;
               } else if (crawlConfig.mode === 'subdomain') {
-                if (!urlObj.hostname.endsWith(baseDomain) && urlObj.hostname !== baseDomain) return false;
+                if (!urlObj.hostname.endsWith(`.${baseDomain}`) && urlObj.hostname !== baseDomain) return false;
               } else if (crawlConfig.mode === 'path') {
                 if (urlObj.hostname !== baseDomain || !urlObj.pathname.startsWith(parsedBase.pathname)) return false;
               }
@@ -1381,15 +1312,22 @@ export default class Interpreter extends EventEmitter {
           };
 
           const normalizeUrl = (url: string): string => {
-            return url.replace(/#.*$/, '').replace(/\/$/, '');
+            const withoutHash = url.replace(/#.*$/, '');
+            return (ignoreQueryParameters ? withoutHash.replace(/\?.*$/, '') : withoutHash).replace(/\/$/, '');
           };
 
-          const extractLinksFromPage = async (): Promise<string[]> => {
+          /**
+           * Links of the page's current document, with that document's token (see
+           * scrapePageContent), read together so they can be matched to a capture.
+           */
+          const extractLinksFromPage = async (page: Page): Promise<{ links: string[]; documentToken: string | null }> => {
             try {
               await page.waitForLoadState(this.getNavigationWaitStrategy(), { timeout: 15000 }).catch(() => {});
               await new Promise(resolve => setTimeout(resolve, 1000));
 
-              const pageLinks = await page.evaluate(() => {
+              return await page.evaluate(() => {
+                const w = window as any;
+                if (!w.__maxunCrawlDocumentToken) w.__maxunCrawlDocumentToken = `${Date.now()}-${Math.random()}`;
                 const links: string[] = [];
                 const allAnchors = document.querySelectorAll('a');
 
@@ -1402,19 +1340,38 @@ export default class Interpreter extends EventEmitter {
                   }
                 }
 
-                return links;
+                return { links, documentToken: w.__maxunCrawlDocumentToken as string };
               });
-
-              return pageLinks;
             } catch (error: any) {
               this.log(`Link extraction failed: ${error.message}`, Level.WARN);
-              return [];
+              return { links: [], documentToken: null };
             }
           };
 
-          const scrapePageContent = async (url: string) => {
+          /**
+           * A token that identifies the page's current document: set on its window the
+           * first time it is asked for, so it survives pushState/replaceState and
+           * fragment changes but not a navigation to another document.
+           */
+          const documentTokenOf = (page: Page): Promise<string | null> => page.evaluate(() => {
+            const w = window as any;
+            if (!w.__maxunCrawlDocumentToken) w.__maxunCrawlDocumentToken = `${Date.now()}-${Math.random()}`;
+            return w.__maxunCrawlDocumentToken as string;
+          }).catch(() => null);
+
+          /**
+           * Reads the page's content. `read` says which document it came from: its
+           * token and URL as seen by the same evaluate that read the text/HTML, and
+           * whether the raw HTML (read just before) came from that same document.
+           */
+          const scrapePageContent = async (page: Page, url: string) => {
+            const tokenBeforeRawHtml = await documentTokenOf(page);
             const rawHtml = await this.captureRawHtmlIfRequested(page);
             const pageData = await page.evaluate(() => {
+              const w = window as any;
+              if (!w.__maxunCrawlDocumentToken) w.__maxunCrawlDocumentToken = `${Date.now()}-${Math.random()}`;
+              const documentToken = w.__maxunCrawlDocumentToken as string;
+              const documentHref = location.href;
               const getMeta = (name: string) => {
                 const meta = document.querySelector(`meta[name="${name}"], meta[property="${name}"]`);
                 return meta?.getAttribute('content') || '';
@@ -1446,6 +1403,8 @@ export default class Interpreter extends EventEmitter {
               const allMetadata = getAllMeta();
 
               return {
+                documentToken,
+                documentHref,
                 title,
                 description: getMeta('description'),
                 text: bodyText,
@@ -1462,7 +1421,12 @@ export default class Interpreter extends EventEmitter {
               };
             });
 
-            return {
+            const read = {
+              documentToken: pageData.documentToken,
+              documentUrl: pageData.documentHref.replace(/#.*$/, ''),
+              consistent: tokenBeforeRawHtml !== null && tokenBeforeRawHtml === pageData.documentToken,
+            };
+            return { read, result: {
               metadata: {
                 ...pageData.metadata,
                 url: url,
@@ -1474,10 +1438,10 @@ export default class Interpreter extends EventEmitter {
               links: pageData.links,
               wordCount: pageData.wordCount,
               scrapedAt: new Date().toISOString()
-            };
+            } };
           };
 
-          const visitedUrls = new Set<string>();
+          const reservations = new UrlReservations();
           const crawlResults: any[] = [];
 
           interface CrawlQueueItem {
@@ -1487,9 +1451,19 @@ export default class Interpreter extends EventEmitter {
 
           const crawlQueue: CrawlQueueItem[] = [];
 
-          const normalizedBaseUrl = normalizeUrl(baseUrl);
-          visitedUrls.add(normalizedBaseUrl);
-          crawlQueue.push({ url: baseUrl, depth: 0 });
+          // Queues a discovered URL unless its key (normalizeUrl) was seen. Links to
+          // other origins are only checked against their robots.txt when visited, so
+          // with ignoreQueryParameters their key stays open to other query variants
+          // until one of them passes that check (see UrlReservations).
+          const enqueueDiscovered = (url: string, depth: number): boolean => {
+            const tentative = ignoreQueryParameters && !!crawlConfig.respectRobots && !isBaseOrigin(url);
+            const item = { url, depth };
+            if (!reservations.admit(normalizeUrl(url), url.replace(/#.*$/, ''), item, tentative)) return false;
+            crawlQueue.push(item);
+            return true;
+          };
+
+          enqueueDiscovered(baseUrl, 0);
 
           this.log(`Starting breadth-first crawl with maxDepth: ${crawlConfig.maxDepth}, limit: ${crawlConfig.limit}`, Level.LOG);
 
@@ -1528,10 +1502,8 @@ export default class Interpreter extends EventEmitter {
                 );
 
                 for (const sitemapPageUrl of regularUrls) {
-                  const normalized = normalizeUrl(sitemapPageUrl);
-                  if (!visitedUrls.has(normalized) && isUrlAllowedByConfig(sitemapPageUrl) && isUrlAllowedByRobots(sitemapPageUrl)) {
-                    visitedUrls.add(normalized);
-                    crawlQueue.push({ url: sitemapPageUrl, depth: 1 });
+                  if (isUrlAllowedByConfig(sitemapPageUrl) && isUrlAllowedByRobots(sitemapPageUrl)) {
+                    enqueueDiscovered(sitemapPageUrl, 1);
                   }
                 }
 
@@ -1562,10 +1534,8 @@ export default class Interpreter extends EventEmitter {
                     }, nestedUrl);
 
                     for (const nestedPageUrl of nestedUrls) {
-                      const normalized = normalizeUrl(nestedPageUrl);
-                      if (!visitedUrls.has(normalized) && isUrlAllowedByConfig(nestedPageUrl) && isUrlAllowedByRobots(nestedPageUrl)) {
-                        visitedUrls.add(normalized);
-                        crawlQueue.push({ url: nestedPageUrl, depth: 1 });
+                      if (isUrlAllowedByConfig(nestedPageUrl) && isUrlAllowedByRobots(nestedPageUrl)) {
+                        enqueueDiscovered(nestedPageUrl, 1);
                       }
                     }
 
@@ -1607,73 +1577,352 @@ export default class Interpreter extends EventEmitter {
             });
           };
 
-          while (crawlQueue.length > 0 && crawlResults.length < crawlConfig.limit) {
-            if (this.isAborted) {
-              this.log('Workflow aborted during crawl', Level.WARN);
-              break;
+          const concurrency = clampPageConcurrency(crawlConfig.concurrency);
+          const limit = Math.max(0, Math.floor(Number(crawlConfig.limit) || 0));
+
+          // robots.txt of origins other than the start page's, fetched once per origin.
+          // Read in a page of its own, so a worker's page keeps the document it loaded,
+          // and through the browser (not context.request, which bypasses the context's
+          // routes) so the navigation guard applies to it like to any page. A file
+          // served with `Content-Disposition: attachment` turns the navigation into a
+          // download; its content is then read from the download. Every step has a
+          // deadline (a body or download that stalls counts as unreachable), and the
+          // whole lookup has one more as a backstop, so a lookup always settles.
+          const ROBOTS_STEP_TIMEOUT_MS = 10000;
+          const ROBOTS_LOOKUP_TIMEOUT_MS = 45000;
+          const readRobotsDownload = async (file: Download): Promise<string> => {
+            const stream = await file.createReadStream();
+            if (!stream) return '';
+            const chunks: Buffer[] = [];
+            let size = 0;
+            for await (const chunk of stream) {
+              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              chunks.push(buf);
+              size += buf.length;
+              if (size >= 500 * 1024) break; // only the first 500 KiB are parsed
             }
-
-            const { url, depth } = crawlQueue.shift()!;
-            processedCount++;
-
-            this.log(`[${crawlResults.length + 1}/${crawlConfig.limit}] Crawling (depth ${depth}): ${url}`, Level.LOG);
-
+            return Buffer.concat(chunks).toString('utf8');
+          };
+          const fetchRobotsPolicy = async (
+            origin: string,
+            workerPage: Page,
+            onPage: (robotsPage: Page) => void,
+          ): Promise<RobotsPolicy> => {
+            const robotsPage = await workerPage.context().newPage();
+            onPage(robotsPage);
             try {
-              if (robotRules.crawlDelay && crawlResults.length > 0) {
-                this.log(`Applying crawl delay: ${robotRules.crawlDelay}ms`, Level.LOG);
-                await new Promise(resolve => setTimeout(resolve, robotRules.crawlDelay!));
+              // Status of the last main-frame navigation response (after redirects).
+              const seen = { status: null as number | null, error: null as any };
+              robotsPage.on('response', (response) => {
+                try {
+                  if (response.request().isNavigationRequest() && response.frame() === robotsPage.mainFrame()) {
+                    seen.status = response.status();
+                  }
+                } catch { /* detached frame */ }
+              });
+              const download = robotsPage.waitForEvent('download', { timeout: ROBOTS_STEP_TIMEOUT_MS }).catch(() => null);
+              const response = await robotsPage.goto(`${origin}/robots.txt`, { waitUntil: 'domcontentloaded', timeout: ROBOTS_STEP_TIMEOUT_MS })
+                .catch((error) => { seen.error = error; return null; });
+              if (response) {
+                const status = response.status();
+                if (status < 200 || status >= 300) return robotsPolicyFromResponse(status, '');
+                const body = await withDeadline(response.text().catch(() => null), ROBOTS_STEP_TIMEOUT_MS, () => null);
+                return body === null ? { status: 'unreachable' } : robotsPolicyFromResponse(status, body);
               }
+              if (seen.error && /Download is starting/i.test(String(seen.error.message || ''))) {
+                const file = await download;
+                if (file) {
+                  try {
+                    const status = seen.status ?? 200;
+                    if (status < 200 || status >= 300) return robotsPolicyFromResponse(status, '');
+                    // The stream is only handed out once the download completes: a server
+                    // that stops sending would otherwise keep this pending forever.
+                    const body = await withDeadline(readRobotsDownload(file).catch(() => null), ROBOTS_STEP_TIMEOUT_MS, () => {
+                      file.cancel().catch(() => {});
+                      return null;
+                    });
+                    return body === null ? { status: 'unreachable' } : robotsPolicyFromResponse(status, body);
+                  } finally {
+                    file.delete().catch(() => {});
+                  }
+                }
+              }
+              // Network error, timeout or a request blocked by the navigation guard.
+              return { status: 'unreachable' };
+            } finally {
+              await robotsPage.close().catch(() => {});
+            }
+          };
+          const robotsByOrigin = new Map<string, Promise<RobotsPolicy>>();
+          const robotsPolicyFor = (origin: string, workerPage: Page): Promise<RobotsPolicy> => {
+            if (origin === parsedBase.origin) return Promise.resolve({ status: 'rules', rules: robotRules });
+            let pending = robotsByOrigin.get(origin);
+            if (!pending) {
+              let robotsPage: Page | null = null;
+              pending = withDeadline(
+                fetchRobotsPolicy(origin, workerPage, (p) => { robotsPage = p; }).catch((): RobotsPolicy => ({ status: 'unreachable' })),
+                ROBOTS_LOOKUP_TIMEOUT_MS,
+                (): RobotsPolicy => {
+                  (robotsPage as Page | null)?.close().catch(() => {});
+                  return { status: 'unreachable' };
+                },
+              );
+              robotsByOrigin.set(origin, pending);
+            }
+            return pending;
+          };
 
-              await page.goto(url, {
-                waitUntil: this.getNavigationWaitStrategy(),
-                timeout: 30000
-              }).catch((err) => {
+          // Crawl-delay is enforced per host, at navigation time: a navigation to a host
+          // starts only once its delay has passed since the previous one to that host
+          // started, however many workers run. The first request to a host is not delayed.
+          const hostThrottle = new HostThrottle();
+
+          // Results are stored by dispatch (breadth-first queue) order, not completion
+          // order, so the output is stable whatever the concurrency. Only the settled
+          // prefix (up to the first slot still in flight) is published: the consumer
+          // persists each snapshot as an append-only delta, so a page must never be
+          // emitted ahead of an earlier, still-running slot.
+          const SKIPPED_SLOT = Symbol('skipped');
+          const resultSlots: any[] = [];
+          const flushResults = () => {
+            crawlResults.length = 0;
+            for (const r of resultSlots) {
+              if (r === undefined) break;
+              if (r !== SKIPPED_SLOT) crawlResults.push(r);
+            }
+          };
+          let persistChain: Promise<void> = Promise.resolve();
+          const persistOrdered = () => {
+            persistChain = persistChain.then(async () => {
+              flushResults();
+              await persistCrawlProgress();
+            }).catch(() => {});
+            return persistChain;
+          };
+
+          /**
+           * Crawls one page into `resultSlots[slot]`. 'disallowed': robots.txt refuses
+           * the URL (another query variant may be tried); 'skipped': not visited for
+           * another reason (unreachable robots.txt, abort). Neither uses up the slot.
+           */
+          type CrawlOutcome = 'done' | 'disallowed' | 'skipped';
+          /**
+           * Keys an attempt reserved for URLs other than the requested one, the key
+           * its result was stored under, and queued entries it took over (by key).
+           */
+          interface CrawlAttemptState {
+            owned: string[];
+            storedKey: string | null;
+            takenOver: Map<string, CrawlQueueItem>;
+          }
+          const crawlOne = async (workerPage: Page, url: string, depth: number, slot: number): Promise<CrawlOutcome> => {
+            const attempt: CrawlAttemptState = { owned: [], storedKey: null, takenOver: new Map() };
+            try {
+              return await crawlAttempt(workerPage, url, depth, slot, attempt);
+            } finally {
+              for (const key of attempt.owned) if (key !== attempt.storedKey) releaseOwned(key, attempt);
+              // Stored under a URL other than the requested one: that key is done too.
+              if (attempt.storedKey !== null && attempt.storedKey !== normalizeUrl(url)) {
+                reservations.settle(attempt.storedKey);
+              }
+            }
+          };
+          // Gives back a key reserved for a moved-to document. If query variants of it
+          // were queued meanwhile, the next one is queued for crawling instead.
+          const releaseOwned = (key: string, attempt: CrawlAttemptState) => {
+            const takenOver = attempt.takenOver.get(key);
+            if (takenOver) {
+              // A queued entry this attempt took over goes back to the queue.
+              attempt.takenOver.delete(key);
+              insertByDepth(crawlQueue, takenOver);
+              notify();
+              return;
+            }
+            const next = reservations.release(key);
+            if (next) {
+              insertByDepth(crawlQueue, next);
+              notify();
+            }
+          };
+          const crawlAttempt = async (
+            workerPage: Page, url: string, depth: number, slot: number,
+            attempt: CrawlAttemptState,
+          ): Promise<CrawlOutcome> => {
+            this.log(`[${slot + 1}/${limit}] Crawling (depth ${depth}): ${url}`, Level.LOG);
+            try {
+              let delayMs = crawlConfig.respectRobots ? robotRules.crawlDelay : null;
+              if (crawlConfig.respectRobots && !isBaseOrigin(url)) {
+                const origin = new URL(url).origin;
+                const policy = await robotsPolicyFor(origin, workerPage);
+                if (this.isAborted) return 'skipped';
+                if (policy.status === 'unreachable') {
+                  // RFC 9309 §2.3.1.4: an unreachable robots.txt means complete disallow.
+                  this.log(`Skipping ${url}: ${origin}/robots.txt is unreachable`, Level.LOG);
+                  return 'skipped';
+                }
+                if (!isAllowedByRobotsPolicy(policy, url)) {
+                  this.log(`Skipping ${url}: disallowed by ${origin}/robots.txt`, Level.LOG);
+                  return 'disallowed';
+                }
+                delayMs = robotsPolicyCrawlDelay(policy);
+              }
+              const host = new URL(url).host;
+              // goto is called inside the throttle's grant, so the recorded start is the
+              // navigation's actual start.
+              const navigation = await hostThrottle.run(host, delayMs, () => this.isAborted,
+                () => workerPage.goto(url, {
+                  waitUntil: this.getNavigationWaitStrategy(),
+                  timeout: 30000
+                }),
+                (ms) => this.log(`Applying crawl delay for ${host}: ${ms}ms`, Level.LOG));
+              if (!navigation.started) return 'skipped';
+              await navigation.value.catch((err) => {
                 throw new Error(`Navigation failed: ${err.message}`);
               });
 
-              await this.waitForPageReady(page, currentWorkflow || []);
-              await this.dismissOverlays(page);
+              // Admission of the document the page actually shows. Wherever it ended up,
+              // by a redirect or by a client-side move (scripted navigation, pushState,
+              // replaceState) before or while it is captured, its URL (fragment ignored)
+              // goes through the same checks as a discovered link: the crawl's filters
+              // and scope (isUrlAllowedByConfig), robots.txt when respected, and the
+              // reservations, so it is not stored twice. Any key reserved here for a URL
+              // other than the requested one belongs to this attempt (`attempt.owned`)
+              // and is released unless the result is stored under it.
+              // robots.txt files are read in a separate page, so this page keeps its
+              // document while a policy is looked up.
+              const documentUrl = () => workerPage.url().replace(/#.*$/, '');
+              const ownKey = normalizeUrl(url);
+              let admittedUrl = url.replace(/#.*$/, '');
+              let admittedKey = ownKey;
+              const admitCurrentDocument = async (): Promise<CrawlOutcome | null> => {
+                for (let step = 0; documentUrl() !== admittedUrl; step++) {
+                  if (step >= 5) {
+                    this.log(`Skipping ${url}: the page kept navigating (now at ${workerPage.url()})`, Level.LOG);
+                    return 'skipped';
+                  }
+                  const target = documentUrl();
+                  let origin: string | null = null;
+                  try { origin = new URL(target).origin; } catch { /* unparsable */ }
+                  if (!origin || origin === 'null') {
+                    this.log(`Skipping ${url}: the page left for ${target}`, Level.LOG);
+                    return 'skipped';
+                  }
+                  if (!isUrlAllowedByConfig(target)) {
+                    this.log(`Skipping ${url}: landed on ${target}, excluded by the crawl's settings`, Level.LOG);
+                    return 'skipped';
+                  }
+                  if (crawlConfig.respectRobots) {
+                    const policy = await robotsPolicyFor(origin, workerPage);
+                    if (this.isAborted) return 'skipped';
+                    // The page may have moved during the lookup: decide on where it is now.
+                    if (documentUrl() !== target) continue;
+                    if (!isAllowedByRobotsPolicy(policy, target)) {
+                      const why = policy.status === 'unreachable' ? 'unreachable' : 'disallowing';
+                      this.log(`Skipping ${url}: landed on ${target}, ${origin}/robots.txt is ${why}`, Level.LOG);
+                      return policy.status === 'unreachable' ? 'skipped' : 'disallowed';
+                    }
+                  }
+                  const key = normalizeUrl(target);
+                  if (key !== admittedKey) {
+                    if (key !== ownKey && !attempt.owned.includes(key)) {
+                      if (!reservations.admit(key, target, { url: target, depth }, false)) {
+                        // Queued but not started at the same or a greater depth: this attempt
+                        // takes the entry over (so links are followed from the shallower
+                        // depth) and puts it back if it does not store the page after all.
+                        const queuedAt = crawlQueue.findIndex((item) => normalizeUrl(item.url) === key);
+                        if (queuedAt === -1 || crawlQueue[queuedAt].depth < depth) {
+                          this.log(`Skipping ${url}: landed on ${target}, already queued or crawled`, Level.LOG);
+                          return 'skipped';
+                        }
+                        attempt.takenOver.set(key, crawlQueue.splice(queuedAt, 1)[0]);
+                      }
+                      attempt.owned.push(key);
+                    }
+                    // Keys of documents left behind are not needed any more.
+                    for (const k of attempt.owned.filter((k) => k !== key)) releaseOwned(k, attempt);
+                    attempt.owned = attempt.owned.filter((k) => k === key);
+                  }
+                  admittedKey = key;
+                  admittedUrl = target;
+                }
+                return this.isAborted ? 'skipped' : null;
+              };
 
-              const pageResult = await scrapePageContent(url);
+              let refused = await admitCurrentDocument();
+              if (refused) return refused;
+
+              await this.waitForPageReady(workerPage, currentWorkflow || []);
+              await this.dismissOverlays(workerPage);
+
+              // The content is attributed to the document it was read from: the read
+              // returns that document's token and URL from the same evaluate. If the page
+              // moved between the admission check and the read (or the raw HTML and the
+              // text came from different documents), the new URL is admitted and the
+              // content read again, a bounded number of times.
+              let captured: Awaited<ReturnType<typeof scrapePageContent>> | null = null;
+              for (let read = 0; read < 3 && !captured; read++) {
+                refused = await admitCurrentDocument();
+                if (refused) return refused;
+                const attemptRead = await scrapePageContent(workerPage, url);
+                if (attemptRead.read.consistent && attemptRead.read.documentUrl === admittedUrl) {
+                  captured = attemptRead;
+                }
+              }
+              if (!captured) {
+                this.log(`Skipping ${url}: the page kept changing while its content was read`, Level.LOG);
+                return 'skipped';
+              }
+              const pageResult = captured.result;
+              const readToken = captured.read.documentToken;
               pageResult.metadata.depth = depth;
-              crawlResults.push(pageResult);
+              // Labelled with the URL the content was read from (admitted above), also
+              // after a plain redirect; later movement of the page does not relabel it.
+              if (admittedUrl !== url.replace(/#.*$/, '')) {
+                pageResult.metadata.url = admittedUrl;
+                pageResult.metadata.sourceURL = admittedUrl;
+              }
 
-              // Screenshots are taken here instead of 2N after every crawl (#1105).
-              Object.assign(
-                pageResult,
-                await this.captureScreenshotsForCurrentPage(page, 'crawl', crawlResults.length),
-              );
-              // Persist after the screenshot keys are attached, so the delta this call sends
-              // already includes screenshotVisible/screenshotFullpage for this page instead of
-              // silently dropping them (this per-page delta is never re-sent once persisted).
-              await persistCrawlProgress();
+              // Screenshots are taken here instead of 2N after every crawl (#1105). They
+              // are kept only if the page still shows the document the content came from.
+              const screenshots = await this.captureScreenshotsForCurrentPage(workerPage, 'crawl', slot + 1);
+              if (Object.keys(screenshots).length > 0) {
+                if ((await documentTokenOf(workerPage)) === readToken) {
+                  Object.assign(pageResult, screenshots);
+                } else {
+                  this.log(`Not attaching screenshots of ${url}: the page left the captured document`, Level.WARN);
+                }
+              }
+              attempt.storedKey = admittedKey;
+              resultSlots[slot] = pageResult;
+              // Persist after the screenshot keys are attached, so the delta already
+              // includes screenshotVisible/screenshotFullpage for this page.
+              await persistOrdered();
 
               this.log(`✓ Scraped ${url} (${pageResult.wordCount} words, depth ${depth})`, Level.LOG);
 
               if (crawlConfig.followLinks && depth < crawlConfig.maxDepth) {
-                const newLinks = await extractLinksFromPage();
+                // Links of the captured document: read again after the page settles (as
+                // before), unless the page has left that document by then.
+                const extracted = await extractLinksFromPage(workerPage);
+                const newLinks = extracted.documentToken === readToken
+                  ? extracted.links
+                  : (pageResult.links as string[]).filter((l) => /^https?:\/\//.test(l));
                 let addedCount = 0;
 
                 for (const link of newLinks) {
-                  const normalized = normalizeUrl(link);
-
-                  if (!visitedUrls.has(normalized) &&
-                      isUrlAllowedByConfig(link) &&
-                      isUrlAllowedByRobots(link)) {
-                    visitedUrls.add(normalized);
-                    crawlQueue.push({ url: link, depth: depth + 1 });
+                  if (isUrlAllowedByConfig(link) && isUrlAllowedByRobots(link) && enqueueDiscovered(link, depth + 1)) {
                     addedCount++;
                   }
                 }
 
                 if (addedCount > 0) {
                   this.log(`Added ${addedCount} new URLs to queue at depth ${depth + 1}`, Level.LOG);
+                  notify();
                 }
               }
-
             } catch (error: any) {
               this.log(`Failed to crawl ${url}: ${error.message}`, Level.WARN);
-              crawlResults.push({
+              resultSlots[slot] = {
                 metadata: {
                   url: url,
                   sourceURL: url,
@@ -1681,12 +1930,101 @@ export default class Interpreter extends EventEmitter {
                 },
                 error: error.message,
                 scrapedAt: new Date().toISOString()
-              });
-              await persistCrawlProgress();
+              };
+              await persistOrdered();
             }
+            return 'done';
+          };
+
+          // Bounded parallelism: workers share the queue and visited set. A page is
+          // claimed (slot reserved) before it is visited, so exactly `limit` pages are
+          // processed at most. A worker that finds the queue empty waits while others
+          // are still running, since they may discover more links.
+          let claimed = 0;
+          let nextSlot = 0;
+          let inFlight = 0;
+          const inFlightByDepth = new Map<number, number>();
+          let wake: (() => void) | null = null;
+          const notify = () => { const w = wake; wake = null; if (w) w(); };
+          const extraPages: Page[] = [];
+
+          const worker = async (workerPage: Page) => {
+            while (true) {
+              if (this.isAborted) {
+                this.log('Workflow aborted during crawl', Level.WARN);
+                return;
+              }
+              if (claimed >= limit) return;
+              // Depth barrier: the queue is breadth-first, so the head is only dispatched
+              // once no shallower page is still in flight. Otherwise a deeper page could
+              // claim a URL (reservations) that a slower shallower page would reach at a
+              // smaller depth, leaving it unable to expand within maxDepth.
+              const headBlocked = crawlQueue.length > 0 &&
+                [...inFlightByDepth].some(([d, n]) => n > 0 && d < crawlQueue[0].depth);
+              if (crawlQueue.length === 0 || headBlocked) {
+                if (inFlight === 0) return;
+                await new Promise<void>(resolve => {
+                  const prev = wake;
+                  wake = () => { if (prev) prev(); resolve(); };
+                });
+                continue;
+              }
+              const { url, depth } = crawlQueue.shift()!;
+              const slot = nextSlot++;
+              claimed++;
+              inFlight++;
+              inFlightByDepth.set(depth, (inFlightByDepth.get(depth) || 0) + 1);
+              processedCount++;
+              try {
+                let outcome: CrawlOutcome;
+                try {
+                  outcome = await crawlOne(workerPage, url, depth, slot);
+                } catch {
+                  outcome = 'skipped';
+                }
+                const key = normalizeUrl(url);
+                if (outcome === 'done') {
+                  reservations.settle(key);
+                } else {
+                  claimed--;
+                  resultSlots[slot] = SKIPPED_SLOT;
+                  persistOrdered();
+                  // robots.txt refused this query variant: try the next one seen.
+                  const next = outcome === 'disallowed' ? reservations.nextAlternate(key) : undefined;
+                  if (next) insertByDepth(crawlQueue, next);
+                  else if (outcome === 'skipped') reservations.settle(key);
+                }
+              } finally {
+                inFlight--;
+                inFlightByDepth.set(depth, inFlightByDepth.get(depth)! - 1);
+                notify();
+              }
+            }
+          };
+
+          try {
+            const workerCount = Math.max(1, Math.min(concurrency, limit || 1));
+            const workerPages: Page[] = [page];
+            for (let i = 1; i < workerCount; i++) {
+              try {
+                const extra = await page.context().newPage();
+                extraPages.push(extra);
+                workerPages.push(extra);
+              } catch (error: any) {
+                this.log(`Could not open an extra crawl page: ${error.message}`, Level.WARN);
+                break;
+              }
+            }
+            this.log(`Crawling with concurrency ${workerPages.length}`, Level.LOG);
+            await Promise.all(workerPages.map(p => worker(p)));
+          } finally {
+            await Promise.all(extraPages.map(p => p.close().catch(() => {})));
           }
 
-          this.log(`Crawl completed: ${crawlResults.length} pages scraped (${processedCount} URLs processed, ${visitedUrls.size} URLs discovered)`, Level.LOG);
+          await persistChain;
+          flushResults();
+
+          this.log(`Crawl completed: ${crawlResults.length} pages scraped (${processedCount} URLs processed, ${reservations.size} URLs discovered)`, Level.LOG);
 
           await persistCrawlProgress();
 

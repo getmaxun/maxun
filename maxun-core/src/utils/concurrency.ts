@@ -107,3 +107,13 @@ export default class Concurrency {
     });
   }
 }
+
+export const DEFAULT_PAGE_CONCURRENCY = 3;
+export const MAX_PAGE_CONCURRENCY = 10;
+
+/** Pages processed in parallel by a crawl: an integer in 1..10, default 3. */
+export function clampPageConcurrency(value: unknown): number {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isFinite(n)) return DEFAULT_PAGE_CONCURRENCY;
+  return Math.min(MAX_PAGE_CONCURRENCY, Math.max(1, Math.floor(n)));
+}
