@@ -70,3 +70,23 @@ export function validateWorkflowCrawlOptions(workflow: unknown, strict = true): 
   }
   return null;
 }
+
+/** Engine defaults of the options above (see maxun-core's crawl action). */
+export const CRAWL_OPTION_DEFAULTS: Readonly<Record<string, unknown>> = {
+  allowExternalLinks: false,
+  ignoreQueryParameters: false,
+  concurrency: 3,
+};
+
+/**
+ * A copy of a crawl config for comparing configs only: the options above are
+ * left out when omitted or at their default, so `{}` and
+ * `{ allowExternalLinks: false }` compare equal. Never store the result.
+ */
+export function crawlConfigIdentity(config: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = { ...config };
+  for (const [key, value] of Object.entries(CRAWL_OPTION_DEFAULTS)) {
+    if (out[key] === undefined || out[key] === null || out[key] === value) delete out[key];
+  }
+  return out;
+}

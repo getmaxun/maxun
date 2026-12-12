@@ -29,7 +29,7 @@ import { Op } from 'sequelize';
 import { checkAiExtractInput } from '../sdk/aiExtract/target';
 import { normalizeRobotUrl, normalizeAndValidateRobotUrl, normalizeWorkflowUrls, applyWorkflowLimits } from '../utils/robot-updates';
 import { validateNavigationUrl } from '../utils/navigation-guard';
-import { validateCrawlOptions, validateWorkflowCrawlOptions } from '../utils/crawl-options';
+import { validateCrawlOptions, validateWorkflowCrawlOptions, crawlConfigIdentity } from '../utils/crawl-options';
 import { validateRequiredLlmConfig, formatsRequireLlm, readLlmConfig, toPromptLlmMeta } from '../utils/llm-config-validation';
 import multer from 'multer';
 import { MAX_FILE_SIZE_BYTES } from '../workflow-management/classes/DocumentInterpreter';
@@ -1253,7 +1253,8 @@ router.post("/sdk/crawl", requireAPIKey, async (req: AuthenticatedRequest, res: 
             const existingCrawlArgs = normalizedStored.ok ? normalizedStored.value : storedCrawlArgs;
             const sameType = existingRobot.recording_meta?.type === 'crawl';
             const sameUrl = normalizeUrl(existingRobot.recording_meta?.url || '') === normalizeUrl(normalizedUrl);
-            const sameConfig = stableStringify(existingCrawlArgs) === stableStringify(validatedCrawlConfig);
+            // Options left at their default count as omitted (crawlConfigIdentity).
+            const sameConfig = stableStringify(crawlConfigIdentity(existingCrawlArgs)) === stableStringify(crawlConfigIdentity(validatedCrawlConfig));
             const sameFormats = JSON.stringify([...(existingRobot.recording_meta?.formats || [])].sort()) === JSON.stringify([...crawlFormats].sort());
 
             if (sameType && sameUrl && sameConfig && sameFormats) {

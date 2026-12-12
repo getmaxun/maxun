@@ -28,6 +28,21 @@ const CRAWL_DEFAULTS = {
   respectRobots: true,
 };
 
+/**
+ * Engine defaults of crawl options that CRAWL_DEFAULTS does not send. They are
+ * left out of a crawl robot's name hash when at their default, so omitting one
+ * and passing its default name the same robot (the request is sent as given).
+ * Keep in sync with server/src/utils/crawl-options.ts.
+ */
+const CRAWL_OPTION_DEFAULTS: Record<string, unknown> = {
+  allowExternalLinks: false,
+  ignoreQueryParameters: false,
+  concurrency: 3,
+};
+const crawlConfigIdentity = (config: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(config).filter(([key, value]) =>
+    !(key in CRAWL_OPTION_DEFAULTS && CRAWL_OPTION_DEFAULTS[key] === value)));
+
 type ToolResult = {
   content: { type: "text"; text: string }[];
   isError?: boolean;
@@ -275,7 +290,7 @@ class MaxunMCPWorker {
             ...(args.concurrency !== undefined ? { concurrency: args.concurrency } : {}),
           };
           const formats = args.formats && args.formats.length ? args.formats : ['markdown'];
-          const name = args.robot_name || robotNameFor('Crawl', describeTarget(args.url), { url: args.url, crawlConfig, formats });
+          const name = args.robot_name || robotNameFor('Crawl', describeTarget(args.url), { url: args.url, crawlConfig: crawlConfigIdentity(crawlConfig), formats });
           const created = await this.post('/api/sdk/crawl', {
             url: args.url,
             name,
