@@ -46,7 +46,7 @@ test('accepts runEvery sent as a numeric string', () => {
   assert.equal(cronExpression, '30 9,11,13 * * *');
 });
 
-for (const runEvery of ['', 'abc', '1.5', 0, -1] as any[]) {
+for (const runEvery of ['', 'abc', '1.5', '0x2', '1e1', 0, -1, true, false, [2], {}] as any[]) {
   test(`rejects hourly runEvery ${JSON.stringify(runEvery)}`, () => {
     assert.throws(() => buildCronExpression({
       runEvery,

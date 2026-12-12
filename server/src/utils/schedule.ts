@@ -109,7 +109,10 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
       break;
     case 'HOURS': {
       // API clients may send runEvery as a numeric string ("2"); accept it like before.
-      const everyHours = Number(runEvery);
+      // Only numbers and digit strings: Number(true) or Number([2]) would also give an integer.
+      const everyHours = typeof runEvery === 'number' ? runEvery
+        : typeof runEvery === 'string' && /^\d+$/.test(runEvery.trim()) ? Number(runEvery)
+        : NaN;
       if (!Number.isInteger(everyHours) || everyHours < 1) {
         throw new ScheduleValidationError('runEvery', 'Invalid interval');
       }
