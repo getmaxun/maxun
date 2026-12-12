@@ -98,3 +98,12 @@ test('an update can lower the limit after replacing the workflow', () => {
   validated.value[0].what[0].args[0].limit = 5;
   assert.equal(checkWorkflowPageWaitBudget(validated.value).ok, true);
 });
+
+test('search waits are counted only in a mode that opens result pages', () => {
+  const opts = { unknownKeys: 'strip' as const };
+  const discover = { query: 'q', mode: 'discover', outputFormats: ['html'], limit: 10.5, scrapeOptions: { waitFor: 60000 } };
+  assert.equal(validateConfigScrapeOptions(discover, 'searchConfig', opts).ok, true);
+  assert.equal(validateConfigScrapeOptions({ ...discover, mode: 'scrape' }, 'searchConfig', opts).ok, false);
+  assert.equal(validateConfigScrapeOptions({ ...discover, mode: 'scrape', limit: 9 }, 'searchConfig', opts).ok, true);
+  assert.equal(validateConfigScrapeOptions({ limit: 10.5, scrapeOptions: { waitFor: 60000 } }, 'crawlConfig', opts).ok, false);
+});

@@ -84,11 +84,13 @@ export interface ScopedHeaderRouteOptions {
    */
   isBlocked?: (url: string) => Promise<string | null | undefined>;
   /**
-   * Called when a document request is fulfilled from an in-scope redirect
-   * chain: the browser keeps the requested URL, `finalUrl` is where the chain
-   * ended.
+   * Called for every in-scope document request: once when it starts with
+   * `finalUrl` equal to the requested URL (so a mapping from an earlier
+   * attempt never survives a retry), and again when it is fulfilled from an
+   * in-scope redirect chain, with where the chain ended. The browser keeps
+   * the requested URL in that case.
    */
-  onRedirected?: (requestedUrl: string, finalUrl: string) => void;
+  onDocumentUrl?: (requestedUrl: string, finalUrl: string) => void;
 }
 
 /**
@@ -101,6 +103,9 @@ export async function routeWithScopedHeaders(route: any, options: ScopedHeaderRo
     await route.fallback().catch(() => {});
     return;
   }
+
+  const isDocument = request.resourceType() === 'document';
+  if (isDocument) options.onDocumentUrl?.(request.url(), request.url());
 
   const headers = { ...request.headers(), ...options.headers };
   const timeout = options.timeout ?? 30000;
@@ -168,8 +173,8 @@ export async function routeWithScopedHeaders(route: any, options: ScopedHeaderRo
       current = target;
     }
 
-    const redirectedDocument = current !== request.url() && request.resourceType() === 'document';
-    if (redirectedDocument) options.onRedirected?.(request.url(), current);
+    const redirectedDocument = current !== request.url() && isDocument;
+    if (redirectedDocument) options.onDocumentUrl?.(request.url(), current);
     await fulfillWith(route, response, { baseUrl: redirectedDocument ? current : undefined });
   } finally {
     // route.fetch keeps each body until disposed.
@@ -192,7 +197,7 @@ async function fulfillWith(route: any, response: any, opts: { location?: string;
     if (opts.location) headers['location'] = opts.location;
     let body: Buffer = await response.body();
     if (opts.baseUrl && /text\/html/i.test(headers['content-type'] || '')) {
-      body = injectBase(body, opts.baseUrl);
+      body = injectBase(body, opts.baseUrl, headers['content-type']);
     }
     await route.fulfill({ status: response.status(), headers, body });
   } catch {
@@ -200,15 +205,28 @@ async function fulfillWith(route: any, response: any, opts: { location?: string;
   }
 }
 
-/** Adds <base href> for `url` to an HTML document that has none. */
-export function injectBase(body: Buffer, url: string): Buffer {
-  // latin1 maps bytes 1:1, so any charset survives the round trip.
+/** Charsets in which every ASCII byte stands for that ASCII character. */
+const ASCII_COMPATIBLE_CHARSET = /^(utf-?8|us-ascii|ascii|iso-8859-\d+|latin-?1|windows-125\d|cp125\d)$/i;
+
+/**
+ * Adds <base href> for `url` to an HTML document that has none. The tag is
+ * ASCII, so it is spliced in at byte level only when the document's encoding
+ * keeps ASCII bytes as ASCII (UTF-8 with or without BOM, Latin-1, Windows
+ * code pages, or no declared charset). Any other encoding (UTF-16, Shift_JIS,
+ * ...) is returned unchanged rather than risk corrupting it.
+ */
+export function injectBase(body: Buffer, url: string, contentType?: string): Buffer {
+  if (body.length >= 2 && ((body[0] === 0xff && body[1] === 0xfe) || (body[0] === 0xfe && body[1] === 0xff))) return body;
+  const declared = /charset\s*=\s*["']?([^"';\s]+)/i.exec(contentType || '')?.[1];
+  if (declared && !ASCII_COMPATIBLE_CHARSET.test(declared)) return body;
+  // No declared charset: NUL bytes near the start mean a UTF-16/32 document.
+  if (!declared && body.subarray(0, 512).includes(0)) return body;
+  // latin1 maps bytes 1:1, so the rest of the document is untouched.
   const html = body.toString('latin1');
   if (/<base[\s>]/i.test(html)) return body;
   const tag = `<base href="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
   const head = html.match(/<head[^>]*>/i);
-  const out = head
-    ? html.slice(0, head.index! + head[0].length) + tag + html.slice(head.index! + head[0].length)
-    : tag + html;
-  return Buffer.from(out, 'latin1');
+  const bom = html.startsWith('\xef\xbb\xbf') ? 3 : 0;
+  const at = head ? head.index! + head[0].length : bom;
+  return Buffer.from(html.slice(0, at) + tag + html.slice(at), 'latin1');
 }

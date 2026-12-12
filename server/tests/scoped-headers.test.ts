@@ -105,7 +105,7 @@ for (const [label, mod] of [['server', serverCopy], ['engine', engineCopy]] as c
       // One-shot 302: followed once, never replayed; fulfilled with the final page.
       let redirected: string[] = [];
       let route = httpRoute(`${srv.inside}/ticket`);
-      await mod.routeWithScopedHeaders(route, { ...opts, onRedirected: (from, to) => { redirected = [from, to]; } });
+      await mod.routeWithScopedHeaders(route, { ...opts, onDocumentUrl: (from, to) => { redirected = [from, to]; } });
       assert.equal(route.calls.length, 1);
       assert.equal(route.calls[0][1], 200);
       assert.match(route.calls[0][3], /\/content authed/);
@@ -137,3 +137,50 @@ for (const [label, mod] of [['server', serverCopy], ['engine', engineCopy]] as c
     }
   });
 }
+
+for (const [label, mod] of [['server', serverCopy], ['engine', engineCopy]] as const) {
+  const url = 'https://example.com/final';
+  const tag = `<base href="${url}">`;
+
+  test(`${label}: <base> is added to UTF-8 documents`, () => {
+    const out = mod.injectBase(Buffer.from('<html><head></head><body>é</body></html>', 'utf8'), url, 'text/html; charset=utf-8');
+    assert.equal(out.toString('utf8'), `<html><head>${tag}</head><body>é</body></html>`);
+  });
+
+  test(`${label}: <base> is added after a UTF-8 BOM`, () => {
+    const out = mod.injectBase(Buffer.from('﻿<html><body>é</body></html>', 'utf8'), url, 'text/html');
+    assert.equal(out.toString('utf8'), `﻿${tag}<html><body>é</body></html>`);
+  });
+
+  test(`${label}: UTF-16 documents are left untouched`, () => {
+    const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('<html><head></head></html>', 'utf16le')]);
+    assert.equal(mod.injectBase(le, url, 'text/html'), le);
+    const declared = Buffer.from('<html><head></head></html>', 'utf16le');
+    assert.equal(mod.injectBase(declared, url, 'text/html; charset=UTF-16LE'), declared);
+    assert.equal(mod.injectBase(declared, url, 'text/html'), declared);
+  });
+
+  test(`${label}: the Content-Type charset decides`, () => {
+    const latin = Buffer.from('<html><head></head><body>\xe9</body></html>', 'latin1');
+    assert.equal(mod.injectBase(latin, url, 'text/html; charset="ISO-8859-1"').toString('latin1'), `<html><head>${tag}</head><body>\xe9</body></html>`);
+    const sjis = Buffer.from('<html><head></head></html>', 'latin1');
+    assert.equal(mod.injectBase(sjis, url, 'text/html; charset=Shift_JIS'), sjis);
+  });
+}
+
+test('a document request resets its URL mapping before it is fetched', async () => {
+  const srv = await startServers();
+  try {
+    const local = serverCopy.headerScopeFor(srv.inside);
+    const events: Array<[string, string]> = [];
+    const route = httpRoute(`${srv.inside}/plain`);
+    await serverCopy.routeWithScopedHeaders(route, {
+      headers: { 'x-secret': 's' },
+      inScope: (u: string) => serverCopy.isInHeaderScope(u, local),
+      onDocumentUrl: (from, to) => { events.push([from, to]); },
+    });
+    assert.deepEqual(events, [[`${srv.inside}/plain`, `${srv.inside}/plain`]]);
+  } finally {
+    srv.close();
+  }
+});

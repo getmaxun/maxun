@@ -797,7 +797,10 @@ export default class Interpreter extends EventEmitter {
           inScope: (url) => isInHeaderScope(url, headerScope),
           timeout: opts.timeout ?? 30000,
           isBlocked: this.options.requestGuard,
-          onRedirected: (from, to) => { redirectedTo.set(from, to); },
+          onDocumentUrl: (from, to) => {
+            if (from === to) redirectedTo.delete(from);
+            else redirectedTo.set(from, to);
+          },
         });
       };
       try {

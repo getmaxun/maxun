@@ -158,8 +158,11 @@ async function applyRequestOptions(page: Page, options: ScrapeOptions, targetUrl
         inScope: (url) => isInHeaderScope(url, headerScope),
         timeout: options.timeout ?? 30000,
         isBlocked: checkRequestUrl,
-        onRedirected: (from, to) => {
-          (state.redirectedTo ??= new Map()).set(from, to);
+        onDocumentUrl: (from, to) => {
+          // Reset at the start of every navigation attempt (a retry that is
+          // not redirected must not keep an earlier attempt's mapping).
+          if (from === to) state.redirectedTo?.delete(from);
+          else (state.redirectedTo ??= new Map()).set(from, to);
         },
       });
     }).catch((err: any) => logger.log('warn', `[Scrape] Custom headers / ad blocking could not be enabled: ${err?.message}`));
