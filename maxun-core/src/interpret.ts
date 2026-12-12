@@ -33,7 +33,7 @@ declare global {
 
 
 /**
- * Defines optional intepreter options (passed in constructor)
+ * Defines optional interpreter options (passed in constructor)
  */
 interface InterpreterOptions {
   mode?: string;
@@ -44,7 +44,7 @@ interface InterpreterOptions {
   debug: boolean;
   type?: 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse';
   /**
-   * This outputs the user's pereference for screenshooting a website
+   * This outputs the user's preference for screenshooting a website
    * This let's the crawl/search capture the screenshot during the first pass instead
    * of having to go and revisit every page afterwards (#1105). This reduces our 2N scan time.
    */
@@ -441,6 +441,28 @@ export default class Interpreter extends EventEmitter {
   private screenshotFormatsRequested(): boolean {
     const formats = this.options.formats ?? [];
     return formats.includes('screenshot-visible') || formats.includes('screenshot-fullpage');
+  }
+
+  /**
+   * The page's full HTML as loaded and rendered, with no cleaning (the rawHtml format).
+   * Returns undefined when rawHtml was not requested; '' when capture fails.
+   */
+  private async captureRawHtmlIfRequested(page: Page): Promise<string | undefined> {
+    if (!(this.options.formats ?? []).includes('rawHtml')) return undefined;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        page.content(),
+        new Promise<string>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('captureRawHtml timed out')), 15000);
+        }),
+      ]);
+    } catch (error: any) {
+      this.log(`Raw HTML capture failed: ${error.message}`, Level.WARN);
+      return '';
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   private async captureScreenshotsForCurrentPage(
@@ -1432,6 +1454,7 @@ export default class Interpreter extends EventEmitter {
           };
 
           const scrapePageContent = async (page: Page, url: string) => {
+            const rawHtml = await this.captureRawHtmlIfRequested(page);
             const pageData = await page.evaluate(() => {
               const getMeta = (name: string) => {
                 const meta = document.querySelector(`meta[name="${name}"], meta[property="${name}"]`);
@@ -1487,6 +1510,7 @@ export default class Interpreter extends EventEmitter {
                 sourceURL: url
               } as Record<string, any>,
               html: pageData.html,
+              ...(rawHtml !== undefined ? { rawHtml } : {}),
               text: pageData.text,
               links: pageData.links,
               wordCount: pageData.wordCount,
@@ -2197,6 +2221,7 @@ export default class Interpreter extends EventEmitter {
               await this.waitForPageReady(page, currentWorkflow || []);
               await this.dismissOverlays(page);
 
+              const rawHtml = await this.captureRawHtmlIfRequested(page);
               const pageData = await page.evaluate(() => {
                 const getMeta = (name: string) => {
                   const meta = document.querySelector(`meta[name="${name}"], meta[property="${name}"]`);
@@ -2258,6 +2283,7 @@ export default class Interpreter extends EventEmitter {
                   sourceURL: result.url
                 },
                 html: pageData.html,
+                ...(rawHtml !== undefined ? { rawHtml } : {}),
                 text: pageData.text,
                 links: pageData.links,
                 wordCount: pageData.wordCount,

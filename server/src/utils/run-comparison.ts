@@ -1,6 +1,6 @@
 import Run from '../models/Run';
 
-export const COMPARABLE_RUN_FORMATS = ['text', 'markdown', 'html'] as const;
+export const COMPARABLE_RUN_FORMATS = ['text', 'markdown', 'html', 'rawHtml'] as const;
 export type ComparableRunFormat = (typeof COMPARABLE_RUN_FORMATS)[number];
 
 const getRunTimestamp = (run: any): number => {

@@ -13,7 +13,7 @@ const log = (message: string) => {
   }
 };
 
-const OUTPUT_FORMATS = ['markdown', 'html', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage'] as const;
+const OUTPUT_FORMATS = ['markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage'] as const;
 type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
 /** Crawl defaults, matching the SDKs, so callers only send what they change. */
@@ -96,6 +96,7 @@ const formatRun = (run: any): ToolResult => {
     ['Markdown', data.markdown],
     ['Text', data.text],
     ['HTML', data.html],
+    ['Raw HTML', data.rawHtml],
   ];
   for (const [title, value] of sections) {
     if (typeof value === 'string' && value.trim()) {

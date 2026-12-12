@@ -45,7 +45,13 @@ function isLinkLocalIp(ip: string): boolean {
   if (net.isIPv6(ip)) {
     const lower = ip.toLowerCase();
     if (lower.startsWith('::ffff:')) {
-      const mapped = lower.slice('::ffff:'.length);
+      let mapped = lower.slice('::ffff:'.length);
+      // URL parsing rewrites ::ffff:1.2.3.4 as ::ffff:102:304, so accept both spellings.
+      const hex = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+      if (hex) {
+        const [high, low] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
+        mapped = [high >> 8, high & 0xff, low >> 8, low & 0xff].join('.');
+      }
       return net.isIPv4(mapped) ? isLinkLocalIp(mapped) : false;
     }
     const firstHextet = Number.parseInt(lower.split(':', 1)[0] || '0', 16);
