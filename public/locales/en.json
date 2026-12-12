@@ -437,6 +437,44 @@
         "integration_removed": "Airtable integration removed successfully",
         "auth_success": "Airtable authenticated successfully"
       }
+    },
+    "taskade": {
+      "title": "Integrate with Taskade",
+      "descriptions": {
+        "sync_info": "If you enable this option, every time this robot runs a task successfully, each captured row is added as a task to your Taskade project.",
+        "token_help": "Create a personal access token in Taskade at",
+        "connected": "Connected to Taskade successfully. You can now select the workspace and project to integrate with."
+      },
+      "alerts": {
+        "success": {
+          "title": "Taskade Project Integrated Successfully",
+          "content": "Every time this robot creates a successful run, its captured rows are added as tasks to your {{projectName}} project. You can check updates",
+          "here": "here"
+        }
+      },
+      "buttons": {
+        "connect": "Connect with Taskade",
+        "fetch_workspaces": "Fetch Taskade Workspaces",
+        "remove_integration": "Remove Integration",
+        "submit": "Select Project"
+      },
+      "fields": {
+        "token": "Taskade personal access token",
+        "select_workspace": "Select Taskade Workspace",
+        "select_project": "Select Taskade Project"
+      },
+      "errors": {
+        "connect_error": "Error connecting to Taskade: {{message}}",
+        "fetch_error": "Error fetching Taskade workspaces: {{message}}",
+        "fetch_projects_error": "Error fetching Taskade projects: {{message}}",
+        "update_error": "Error updating Taskade project: {{message}}",
+        "remove_error": "Error removing Taskade integration: {{message}}"
+      },
+      "notifications": {
+        "connected": "Taskade connected successfully",
+        "project_selected": "Taskade project selected successfully",
+        "integration_removed": "Taskade integration removed successfully"
+      }
     }
   },
   "robot_duplication": {

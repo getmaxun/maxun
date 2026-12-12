@@ -437,6 +437,44 @@
         "integration_removed": "تمت إزالة تكامل Airtable بنجاح",
         "auth_success": "تمت المصادقة مع Airtable بنجاح"
       }
+    },
+    "taskade": {
+      "title": "التكامل مع Taskade",
+      "descriptions": {
+        "sync_info": "إذا فعّلت هذا الخيار، فسيُضاف كل صف ملتقط كمهمة إلى مشروع Taskade الخاص بك في كل مرة ينفّذ فيها هذا الروبوت مهمة بنجاح.",
+        "token_help": "أنشئ رمز وصول شخصيًا في Taskade من",
+        "connected": "تم الاتصال بـ Taskade بنجاح. يمكنك الآن اختيار مساحة العمل والمشروع للتكامل معهما."
+      },
+      "alerts": {
+        "success": {
+          "title": "تم دمج مشروع Taskade بنجاح",
+          "content": "في كل مرة يُنشئ فيها هذا الروبوت عملية تشغيل ناجحة، تُضاف صفوفه الملتقطة كمهام إلى مشروع «{{projectName}}». يمكنك الاطلاع على التحديثات",
+          "here": "من هنا"
+        }
+      },
+      "buttons": {
+        "connect": "الاتصال بـ Taskade",
+        "fetch_workspaces": "جلب مساحات عمل Taskade",
+        "remove_integration": "إزالة التكامل",
+        "submit": "تحديد المشروع"
+      },
+      "fields": {
+        "token": "رمز الوصول الشخصي لـ Taskade",
+        "select_workspace": "تحديد مساحة عمل Taskade",
+        "select_project": "تحديد مشروع Taskade"
+      },
+      "errors": {
+        "connect_error": "حدث خطأ أثناء الاتصال بـ Taskade: {{message}}",
+        "fetch_error": "حدث خطأ أثناء جلب مساحات عمل Taskade: {{message}}",
+        "fetch_projects_error": "حدث خطأ أثناء جلب مشاريع Taskade: {{message}}",
+        "update_error": "حدث خطأ أثناء تحديث مشروع Taskade: {{message}}",
+        "remove_error": "حدث خطأ أثناء إزالة تكامل Taskade: {{message}}"
+      },
+      "notifications": {
+        "connected": "تم الاتصال بـ Taskade بنجاح",
+        "project_selected": "تم تحديد مشروع Taskade بنجاح",
+        "integration_removed": "تمت إزالة تكامل Taskade بنجاح"
+      }
     }
   },
   "robot_duplication": {

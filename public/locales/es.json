@@ -433,6 +433,44 @@
         "table_selected": "Tabla de Airtable seleccionada correctamente",
         "integration_removed": "Integración de Airtable eliminada correctamente"
       }
+    },
+    "taskade": {
+      "title": "Integrar con Taskade",
+      "descriptions": {
+        "sync_info": "Si habilita esta opción, cada vez que este robot ejecute una tarea correctamente, cada fila capturada se añadirá como una tarea a su proyecto de Taskade.",
+        "token_help": "Cree un token de acceso personal en Taskade en",
+        "connected": "Conectado con Taskade exitosamente. Ahora puede seleccionar el espacio de trabajo y el proyecto con los que desea integrar."
+      },
+      "alerts": {
+        "success": {
+          "title": "Proyecto de Taskade integrado correctamente",
+          "content": "Cada vez que este robot crea una ejecución exitosa, las filas capturadas se agregan como tareas a su proyecto {{projectName}}. Puedes consultar actualizaciones",
+          "here": "aquí"
+        }
+      },
+      "buttons": {
+        "connect": "Conectar con Taskade",
+        "fetch_workspaces": "Obtener Espacios de Trabajo de Taskade",
+        "remove_integration": "Eliminar Integración",
+        "submit": "Seleccionar Proyecto"
+      },
+      "fields": {
+        "token": "Token de acceso personal de Taskade",
+        "select_workspace": "Seleccionar Espacio de Trabajo de Taskade",
+        "select_project": "Seleccionar Proyecto de Taskade"
+      },
+      "errors": {
+        "connect_error": "Error al conectar con Taskade: {{message}}",
+        "fetch_error": "Error al obtener espacios de trabajo de Taskade: {{message}}",
+        "fetch_projects_error": "Error al obtener proyectos de Taskade: {{message}}",
+        "update_error": "Error al actualizar el proyecto de Taskade: {{message}}",
+        "remove_error": "Error al eliminar la integración de Taskade: {{message}}"
+      },
+      "notifications": {
+        "connected": "Taskade conectado correctamente",
+        "project_selected": "Proyecto de Taskade seleccionado correctamente",
+        "integration_removed": "Integración de Taskade eliminada correctamente"
+      }
     }
   },
   "robot_duplication": {

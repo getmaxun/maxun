@@ -433,6 +433,44 @@
         "table_selected": "Tablo seçildi",
         "integration_removed": "Airtable entegrasyonu kaldırıldı"
       }
+    },
+    "taskade": {
+      "title": "Taskade ile Entegrasyon",
+      "descriptions": {
+        "sync_info": "Bu seçenek etkinse robot her başarılı çalıştığında yakalanan her satır Taskade projenize görev olarak eklenir.",
+        "token_help": "Taskade kişisel erişim belirtecini şuradan oluşturun:",
+        "connected": "Taskade bağlandı. Çalışma alanı ve proje seçebilirsiniz."
+      },
+      "alerts": {
+        "success": {
+          "title": "Taskade Projesi Entegre Edildi",
+          "content": "Robot her başarılı çalıştırmada satırları {{projectName}} projesine görev olarak ekler. Kontrol etmek için",
+          "here": "buraya"
+        }
+      },
+      "buttons": {
+        "connect": "Taskade’e Bağlan",
+        "fetch_workspaces": "Çalışma Alanlarını Getir",
+        "remove_integration": "Entegrasyonu Kaldır",
+        "submit": "Proje Seç"
+      },
+      "fields": {
+        "token": "Taskade kişisel erişim belirteci",
+        "select_workspace": "Taskade Çalışma Alanı Seç",
+        "select_project": "Taskade Projesi Seç"
+      },
+      "errors": {
+        "connect_error": "Taskade bağlantı hatası: {{message}}",
+        "fetch_error": "Çalışma alanı alma hatası: {{message}}",
+        "fetch_projects_error": "Proje alma hatası: {{message}}",
+        "update_error": "Taskade proje güncelleme hatası: {{message}}",
+        "remove_error": "Taskade entegrasyon kaldırma hatası: {{message}}"
+      },
+      "notifications": {
+        "connected": "Taskade bağlandı",
+        "project_selected": "Proje seçildi",
+        "integration_removed": "Taskade entegrasyonu kaldırıldı"
+      }
     }
   },
   "robot_duplication": {
