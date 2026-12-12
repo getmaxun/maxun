@@ -15,6 +15,11 @@ const MAX_HEADER_VALUE_LENGTH = 4096;
 const MAX_COOKIES = 100;
 /** Set by the browser or by the `cookies` option, never by `headers`. */
 const DISALLOWED_HEADERS = new Set(['host', 'content-length', 'cookie']);
+/**
+ * `__proto__` is a valid header token but cannot be stored as an own key of an
+ * ordinary object, so it is refused everywhere (server, dashboard, here).
+ */
+const RESERVED_HEADER_NAMES = new Set(['__proto__']);
 
 const clampNumber = (value: unknown, min: number, max: number): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : undefined;
@@ -65,7 +70,8 @@ export function normalizeScrapeOptions(raw: unknown, allowMobile: boolean = true
       if (count >= MAX_HEADERS) break;
       if (typeof value !== 'string' || value.length > MAX_HEADER_VALUE_LENGTH) continue;
       const key = name.trim();
-      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key) || DISALLOWED_HEADERS.has(key.toLowerCase())) continue;
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key) || DISALLOWED_HEADERS.has(key.toLowerCase())
+        || RESERVED_HEADER_NAMES.has(key)) continue;
       headers[key] = value;
       count++;
     }

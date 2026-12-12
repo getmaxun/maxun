@@ -37,6 +37,11 @@ export const SCRAPE_OPTION_LIMITS = {
 export const DISALLOWED_HEADERS = ['host', 'content-length', 'cookie'];
 
 const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/**
+ * Header names the server rejects: `__proto__` is a valid token but cannot be
+ * stored as an own key of an ordinary object, so it would be dropped silently.
+ */
+export const RESERVED_HEADER_NAMES = ['__proto__'];
 
 export interface HeaderRow { key: string; value: string }
 export interface CookieRow { name: string; value: string; domain: string; path?: string }
@@ -164,6 +169,7 @@ export const buildScrapeOptions = (
       const key = row.key.trim();
       if (!key) return { error: 'Every header needs a name.' };
       if (!HEADER_NAME_PATTERN.test(key)) return { error: `"${key}" is not a valid header name.` };
+      if (RESERVED_HEADER_NAMES.includes(key)) return { error: `"${key}" can't be used as a header name.` };
       if (DISALLOWED_HEADERS.includes(key.toLowerCase())) {
         return { error: key.toLowerCase() === 'cookie' ? 'Use the Cookies list instead of a Cookie header.' : `The "${key}" header can't be set.` };
       }

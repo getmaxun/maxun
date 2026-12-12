@@ -72,6 +72,16 @@ export const SCRAPE_OPTION_LIMITS = {
 
 const DISALLOWED_HEADERS = ['host', 'content-length', 'cookie'];
 const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/**
+ * `__proto__` is a valid header token but cannot be stored as an own key of an
+ * ordinary object (assigning it changes the prototype instead), so it would be
+ * dropped silently. It is rejected here, in the dashboard form and by the
+ * engine's normalizer alike.
+ */
+export const RESERVED_HEADER_NAMES = ['__proto__'];
+
+/** Run time limit for workflow interpretation (worker, scheduler, recorder). */
+export const INTERPRETATION_TIMEOUT_MS = 600000;
 
 const isPlainObject = (value: unknown): value is Record<string, any> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -192,6 +202,7 @@ export const validateScrapeOptions = (
     const headers: Record<string, string> = {};
     for (const [name, value] of entries) {
       if (!HEADER_NAME_PATTERN.test(name)) return fail(`${field}.headers has an invalid header name "${name}"`, `${field}.headers`);
+      if (RESERVED_HEADER_NAMES.includes(name)) return fail(`${field}.headers cannot use the header name "${name}"`, `${field}.headers`);
       if (DISALLOWED_HEADERS.includes(name.toLowerCase())) {
         return fail(`${field}.headers cannot set ${name}${name.toLowerCase() === 'cookie' ? ' (use cookies instead)' : ''}`, `${field}.headers`);
       }
