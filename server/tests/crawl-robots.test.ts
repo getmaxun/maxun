@@ -234,3 +234,12 @@ test('withDeadline settles with the fallback when the promise stalls', async () 
   assert.equal(await withDeadline(Promise.resolve('ok'), 1000, () => 'late'), 'ok');
   await assert.rejects(withDeadline(Promise.reject(new Error('boom')), 1000, () => 'late'), /boom/);
 });
+
+test('a released reservation can be admitted again', () => {
+  const r = new UrlReservations();
+  assert.equal(r.admit('report', 'report', { url: 'report', depth: 1 }, false), true);
+  assert.equal(r.admit('report', 'report', { url: 'report', depth: 2 }, false), false);
+  r.release('report');
+  assert.equal(r.size, 0);
+  assert.equal(r.admit('report', 'report', { url: 'report', depth: 2 }, false), true);
+});

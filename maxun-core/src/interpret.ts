@@ -1316,12 +1316,18 @@ export default class Interpreter extends EventEmitter {
             return (ignoreQueryParameters ? withoutHash.replace(/\?.*$/, '') : withoutHash).replace(/\/$/, '');
           };
 
-          const extractLinksFromPage = async (page: Page): Promise<string[]> => {
+          /**
+           * Links of the page's current document, with that document's token (see
+           * scrapePageContent), read together so they can be matched to a capture.
+           */
+          const extractLinksFromPage = async (page: Page): Promise<{ links: string[]; documentToken: string | null }> => {
             try {
               await page.waitForLoadState(this.getNavigationWaitStrategy(), { timeout: 15000 }).catch(() => {});
               await new Promise(resolve => setTimeout(resolve, 1000));
 
-              const pageLinks = await page.evaluate(() => {
+              return await page.evaluate(() => {
+                const w = window as any;
+                if (!w.__maxunCrawlDocumentToken) w.__maxunCrawlDocumentToken = `${Date.now()}-${Math.random()}`;
                 const links: string[] = [];
                 const allAnchors = document.querySelectorAll('a');
 
@@ -1334,19 +1340,38 @@ export default class Interpreter extends EventEmitter {
                   }
                 }
 
-                return links;
+                return { links, documentToken: w.__maxunCrawlDocumentToken as string };
               });
-
-              return pageLinks;
             } catch (error: any) {
               this.log(`Link extraction failed: ${error.message}`, Level.WARN);
-              return [];
+              return { links: [], documentToken: null };
             }
           };
 
+          /**
+           * A token that identifies the page's current document: set on its window the
+           * first time it is asked for, so it survives pushState/replaceState and
+           * fragment changes but not a navigation to another document.
+           */
+          const documentTokenOf = (page: Page): Promise<string | null> => page.evaluate(() => {
+            const w = window as any;
+            if (!w.__maxunCrawlDocumentToken) w.__maxunCrawlDocumentToken = `${Date.now()}-${Math.random()}`;
+            return w.__maxunCrawlDocumentToken as string;
+          }).catch(() => null);
+
+          /**
+           * Reads the page's content. `read` says which document it came from: its
+           * token and URL as seen by the same evaluate that read the text/HTML, and
+           * whether the raw HTML (read just before) came from that same document.
+           */
           const scrapePageContent = async (page: Page, url: string) => {
+            const tokenBeforeRawHtml = await documentTokenOf(page);
             const rawHtml = await this.captureRawHtmlIfRequested(page);
             const pageData = await page.evaluate(() => {
+              const w = window as any;
+              if (!w.__maxunCrawlDocumentToken) w.__maxunCrawlDocumentToken = `${Date.now()}-${Math.random()}`;
+              const documentToken = w.__maxunCrawlDocumentToken as string;
+              const documentHref = location.href;
               const getMeta = (name: string) => {
                 const meta = document.querySelector(`meta[name="${name}"], meta[property="${name}"]`);
                 return meta?.getAttribute('content') || '';
@@ -1378,6 +1403,8 @@ export default class Interpreter extends EventEmitter {
               const allMetadata = getAllMeta();
 
               return {
+                documentToken,
+                documentHref,
                 title,
                 description: getMeta('description'),
                 text: bodyText,
@@ -1394,7 +1421,12 @@ export default class Interpreter extends EventEmitter {
               };
             });
 
-            return {
+            const read = {
+              documentToken: pageData.documentToken,
+              documentUrl: pageData.documentHref.replace(/#.*$/, ''),
+              consistent: tokenBeforeRawHtml !== null && tokenBeforeRawHtml === pageData.documentToken,
+            };
+            return { read, result: {
               metadata: {
                 ...pageData.metadata,
                 url: url,
@@ -1406,7 +1438,7 @@ export default class Interpreter extends EventEmitter {
               links: pageData.links,
               wordCount: pageData.wordCount,
               scrapedAt: new Date().toISOString()
-            };
+            } };
           };
 
           const reservations = new UrlReservations();
@@ -1675,6 +1707,17 @@ export default class Interpreter extends EventEmitter {
            */
           type CrawlOutcome = 'done' | 'disallowed' | 'skipped';
           const crawlOne = async (workerPage: Page, url: string, depth: number, slot: number): Promise<CrawlOutcome> => {
+            const attempt = { owned: [] as string[], storedKey: null as string | null };
+            try {
+              return await crawlAttempt(workerPage, url, depth, slot, attempt);
+            } finally {
+              for (const key of attempt.owned) if (key !== attempt.storedKey) reservations.release(key);
+            }
+          };
+          const crawlAttempt = async (
+            workerPage: Page, url: string, depth: number, slot: number,
+            attempt: { owned: string[]; storedKey: string | null },
+          ): Promise<CrawlOutcome> => {
             this.log(`[${slot + 1}/${limit}] Crawling (depth ${depth}): ${url}`, Level.LOG);
             try {
               let delayMs = crawlConfig.respectRobots ? robotRules.crawlDelay : null;
@@ -1745,6 +1788,8 @@ export default class Interpreter extends EventEmitter {
               // when it is allowed by robots.txt and the crawl's scope, under its own URL,
               // unless another queued or crawled page already holds that URL's key; it is
               // skipped (slot refunded) only when refused, out of scope or a duplicate.
+              // A key reserved for a moved-to URL belongs to this attempt (`attempt.owned`)
+              // and is given back unless the result is stored under it.
               const ownKey = normalizeUrl(url);
               let acceptedKey = normalizeUrl(checkedUrl);
               let movedTo: string | null = null;
@@ -1757,10 +1802,15 @@ export default class Interpreter extends EventEmitter {
                   return 'skipped';
                 }
                 const key = normalizeUrl(checkedUrl);
-                if (key !== ownKey && key !== acceptedKey &&
-                    !reservations.admit(key, checkedUrl, { url: checkedUrl, depth }, false)) {
-                  this.log(`Skipping ${url}: navigated to ${checkedUrl}, already queued or crawled`, Level.LOG);
-                  return 'skipped';
+                if (key !== ownKey && key !== acceptedKey) {
+                  if (!attempt.owned.includes(key) &&
+                      !reservations.admit(key, checkedUrl, { url: checkedUrl, depth }, false)) {
+                    this.log(`Skipping ${url}: navigated to ${checkedUrl}, already queued or crawled`, Level.LOG);
+                    return 'skipped';
+                  }
+                  // Keys of documents left behind are not needed any more.
+                  for (const k of attempt.owned) if (k !== key) reservations.release(k);
+                  attempt.owned = [key];
                 }
                 acceptedKey = key;
                 movedTo = checkedUrl;
@@ -1769,21 +1819,44 @@ export default class Interpreter extends EventEmitter {
 
               await this.waitForPageReady(workerPage, currentWorkflow || []);
               await this.dismissOverlays(workerPage);
-              refused = await acceptMovedDocument();
-              if (refused) return refused;
 
-              const pageResult = await scrapePageContent(workerPage, url);
+              // The content is attributed to the document it was read from: the read
+              // returns that document's token and URL from the same evaluate. If the page
+              // moved between the robots/scope check and the read (or the raw HTML and
+              // the text came from different documents), the new URL is checked and the
+              // content read again, a bounded number of times.
+              let captured: Awaited<ReturnType<typeof scrapePageContent>> | null = null;
+              for (let read = 0; read < 3 && !captured; read++) {
+                refused = await acceptMovedDocument();
+                if (refused) return refused;
+                const attemptRead = await scrapePageContent(workerPage, url);
+                if (!crawlConfig.respectRobots ||
+                    (attemptRead.read.consistent && attemptRead.read.documentUrl === checkedUrl)) {
+                  captured = attemptRead;
+                }
+              }
+              if (!captured) {
+                this.log(`Skipping ${url}: the page kept changing while its content was read`, Level.LOG);
+                return 'skipped';
+              }
+              const pageResult = captured.result;
+              const readToken = captured.read.documentToken;
               pageResult.metadata.depth = depth;
-
-              // Screenshots are taken here instead of 2N after every crawl (#1105).
-              Object.assign(
-                pageResult,
-                await this.captureScreenshotsForCurrentPage(workerPage, 'crawl', slot + 1),
-              );
-              // The URL changed during the capture: the same rule applies to where it ended.
-              refused = await acceptMovedDocument();
-              if (refused) return refused;
+              // Labelled with the URL the content was read from (already checked above);
+              // later movement of the page does not change what was read.
               if (movedTo) pageResult.metadata.url = movedTo;
+
+              // Screenshots are taken here instead of 2N after every crawl (#1105). They
+              // are kept only if the page still shows the document the content came from.
+              const screenshots = await this.captureScreenshotsForCurrentPage(workerPage, 'crawl', slot + 1);
+              if (Object.keys(screenshots).length > 0) {
+                if ((await documentTokenOf(workerPage)) === readToken) {
+                  Object.assign(pageResult, screenshots);
+                } else {
+                  this.log(`Not attaching screenshots of ${url}: the page left the captured document`, Level.WARN);
+                }
+              }
+              attempt.storedKey = acceptedKey;
               resultSlots[slot] = pageResult;
               // Persist after the screenshot keys are attached, so the delta already
               // includes screenshotVisible/screenshotFullpage for this page.
@@ -1792,7 +1865,12 @@ export default class Interpreter extends EventEmitter {
               this.log(`✓ Scraped ${url} (${pageResult.wordCount} words, depth ${depth})`, Level.LOG);
 
               if (crawlConfig.followLinks && depth < crawlConfig.maxDepth) {
-                const newLinks = await extractLinksFromPage(workerPage);
+                // Links of the captured document: read again after the page settles (as
+                // before), unless the page has left that document by then.
+                const extracted = await extractLinksFromPage(workerPage);
+                const newLinks = extracted.documentToken === readToken
+                  ? extracted.links
+                  : (pageResult.links as string[]).filter((l) => /^https?:\/\//.test(l));
                 let addedCount = 0;
 
                 for (const link of newLinks) {

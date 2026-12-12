@@ -118,6 +118,12 @@ export class UrlReservations<T extends QueuedUrl = QueuedUrl> {
     return false;
   }
 
+  /** Gives back a key reserved with {@link admit} that ended up unused. */
+  release(key: string): void {
+    this.keys.delete(key);
+    this.tentative.delete(key);
+  }
+
   /** The URL holding `key` was crawled (or must not be retried): drop its alternates. */
   settle(key: string): void {
     this.tentative.delete(key);
