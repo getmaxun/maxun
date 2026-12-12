@@ -1740,12 +1740,38 @@ export default class Interpreter extends EventEmitter {
               let refused = await checkCurrentDocument();
               if (refused) return refused;
 
+              // After the load, the page may still change its URL on its own (replaceState,
+              // pushState, SPA routing, a scripted navigation). That document is kept
+              // when it is allowed by robots.txt and the crawl's scope, under its own URL,
+              // unless another queued or crawled page already holds that URL's key; it is
+              // skipped (slot refunded) only when refused, out of scope or a duplicate.
+              const ownKey = normalizeUrl(url);
+              let acceptedKey = normalizeUrl(checkedUrl);
+              let movedTo: string | null = null;
+              const acceptMovedDocument = async (): Promise<CrawlOutcome | null> => {
+                const before = checkedUrl;
+                const outcome = await checkCurrentDocument();
+                if (outcome || checkedUrl === before) return outcome;
+                if (!isUrlAllowedByConfig(checkedUrl)) {
+                  this.log(`Skipping ${url}: navigated to ${checkedUrl}, outside the crawl's scope`, Level.LOG);
+                  return 'skipped';
+                }
+                const key = normalizeUrl(checkedUrl);
+                if (key !== ownKey && key !== acceptedKey &&
+                    !reservations.admit(key, checkedUrl, { url: checkedUrl, depth }, false)) {
+                  this.log(`Skipping ${url}: navigated to ${checkedUrl}, already queued or crawled`, Level.LOG);
+                  return 'skipped';
+                }
+                acceptedKey = key;
+                movedTo = checkedUrl;
+                return null;
+              };
+
               await this.waitForPageReady(workerPage, currentWorkflow || []);
               await this.dismissOverlays(workerPage);
-              refused = await checkCurrentDocument();
+              refused = await acceptMovedDocument();
               if (refused) return refused;
 
-              const capturedUrl = documentUrl();
               const pageResult = await scrapePageContent(workerPage, url);
               pageResult.metadata.depth = depth;
 
@@ -1754,14 +1780,10 @@ export default class Interpreter extends EventEmitter {
                 pageResult,
                 await this.captureScreenshotsForCurrentPage(workerPage, 'crawl', slot + 1),
               );
-              // The page navigated during the capture: the result may mix documents, one
-              // of which was never checked. It is discarded (if the new document is
-              // refused) or the whole capture is not trusted and the page is skipped.
-              if (crawlConfig.respectRobots && documentUrl() !== capturedUrl) {
-                refused = await checkCurrentDocument();
-                this.log(`Skipping ${url}: the page navigated to ${workerPage.url()} during capture`, Level.LOG);
-                return refused || 'skipped';
-              }
+              // The URL changed during the capture: the same rule applies to where it ended.
+              refused = await acceptMovedDocument();
+              if (refused) return refused;
+              if (movedTo) pageResult.metadata.url = movedTo;
               resultSlots[slot] = pageResult;
               // Persist after the screenshot keys are attached, so the delta already
               // includes screenshotVisible/screenshotFullpage for this page.
