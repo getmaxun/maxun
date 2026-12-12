@@ -196,12 +196,15 @@ export async function parseMarkdown(
 ): Promise<string> {
   if (!html) return "";
 
-  const codeMarker = `\uE000${randomUUID()}`;
+  // Markers stay in the one-byte (Latin-1) range: a single character above
+  // \u00FF makes V8 store the whole output as a two-byte string, which doubles
+  // the cost of every copy Turndown makes while joining output.
+  const codeMarker = `\u0001${randomUUID()}`;
   return _als.run({
     baseUrl: baseUrl ?? null,
-    codeStart: `${codeMarker}-start\uE001`,
-    codeEnd: `${codeMarker}-end\uE001`,
-    codeBoundary: `${codeMarker}-boundary\uE001`,
+    codeStart: `${codeMarker}-start\u0002`,
+    codeEnd: `${codeMarker}-end\u0002`,
+    codeBoundary: `${codeMarker}-boundary\u0002`,
   }, () => {
     try {
       const tidiedHtml = tidyHtml(html as string);
