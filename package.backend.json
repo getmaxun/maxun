@@ -67,7 +67,7 @@
     "winston": "3.17.0",
     "cross-env": "10.0.0",
     "sequelize-cli": "6.6.3",
-    "@modelcontextprotocol/sdk": "1.17.5",
+    "@modelcontextprotocol/sdk": "1.26.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "3.25.76"
   },
