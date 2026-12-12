@@ -243,3 +243,19 @@ test('a released reservation can be admitted again', () => {
   assert.equal(r.size, 0);
   assert.equal(r.admit('report', 'report', { url: 'report', depth: 2 }, false), true);
 });
+
+test('releasing a tentative key hands it to the next queued variant', () => {
+  const r = new UrlReservations();
+  // A moved page takes over an open tentative key...
+  assert.equal(r.admit('k', 'k?a', { url: 'k?a', depth: 1 }, true), true);
+  assert.equal(r.nextAlternate('k'), undefined); // ?a refused, key open
+  assert.equal(r.admit('k', 'k?moved', { url: 'k?moved', depth: 1 }, false), true);
+  // ...meanwhile another variant is discovered and queued behind it.
+  assert.equal(r.admit('k', 'k?b', { url: 'k?b', depth: 2 }, true), false);
+  // The moved page leaves: ?b is handed out, not dropped.
+  assert.deepEqual(r.release('k'), { url: 'k?b', depth: 2 });
+  assert.equal(r.size, 1);
+  // With no variant left, the key stays open for the next one found.
+  assert.equal(r.release('k'), undefined);
+  assert.equal(r.admit('k', 'k?c', { url: 'k?c', depth: 2 }, true), true);
+});

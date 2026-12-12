@@ -118,10 +118,17 @@ export class UrlReservations<T extends QueuedUrl = QueuedUrl> {
     return false;
   }
 
-  /** Gives back a key reserved with {@link admit} that ended up unused. */
-  release(key: string): void {
+  /**
+   * Gives back a key reserved with {@link admit} that ended up unused. A
+   * tentative key keeps its queued alternates: the next one becomes the
+   * holder and is returned, for the caller to queue; without alternates the
+   * key stays open, so a variant found later is queued directly. Any other key
+   * is forgotten, so the URL can be discovered again.
+   */
+  release(key: string): T | undefined {
+    if (this.tentative.has(key)) return this.nextAlternate(key);
     this.keys.delete(key);
-    this.tentative.delete(key);
+    return undefined;
   }
 
   /** The URL holding `key` was crawled (or must not be retried): drop its alternates. */

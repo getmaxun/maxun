@@ -1711,7 +1711,16 @@ export default class Interpreter extends EventEmitter {
             try {
               return await crawlAttempt(workerPage, url, depth, slot, attempt);
             } finally {
-              for (const key of attempt.owned) if (key !== attempt.storedKey) reservations.release(key);
+              for (const key of attempt.owned) if (key !== attempt.storedKey) releaseOwned(key);
+            }
+          };
+          // Gives back a key reserved for a moved-to document. If query variants of it
+          // were queued meanwhile, the next one is queued for crawling instead.
+          const releaseOwned = (key: string) => {
+            const next = reservations.release(key);
+            if (next) {
+              insertByDepth(crawlQueue, next);
+              notify();
             }
           };
           const crawlAttempt = async (
@@ -1750,88 +1759,84 @@ export default class Interpreter extends EventEmitter {
                 throw new Error(`Navigation failed: ${err.message}`);
               });
 
-              // The document must be allowed where it is when it is captured: a redirect,
-              // or a client-side navigation during the waits below, can land on a
-              // disallowed path or another origin, whose own robots.txt applies there.
+              // Admission of the document the page actually shows. Wherever it ended up,
+              // by a redirect or by a client-side move (scripted navigation, pushState,
+              // replaceState) before or while it is captured, its URL (fragment ignored)
+              // goes through the same checks as a discovered link: the crawl's filters
+              // and scope (isUrlAllowedByConfig), robots.txt when respected, and the
+              // reservations, so it is not stored twice. Any key reserved here for a URL
+              // other than the requested one belongs to this attempt (`attempt.owned`)
+              // and is released unless the result is stored under it.
               // robots.txt files are read in a separate page, so this page keeps its
-              // document; it is checked again before and after the capture.
-              // Fragment changes stay in the same document.
+              // document while a policy is looked up.
               const documentUrl = () => workerPage.url().replace(/#.*$/, '');
-              let checkedUrl = url.replace(/#.*$/, '');
-              const checkCurrentDocument = async (): Promise<CrawlOutcome | null> => {
-                if (!crawlConfig.respectRobots) return this.isAborted ? 'skipped' : null;
-                for (let attempt = 0; documentUrl() !== checkedUrl; attempt++) {
-                  if (attempt >= 5) {
+              const ownKey = normalizeUrl(url);
+              let admittedUrl = url.replace(/#.*$/, '');
+              let admittedKey = ownKey;
+              const admitCurrentDocument = async (): Promise<CrawlOutcome | null> => {
+                for (let step = 0; documentUrl() !== admittedUrl; step++) {
+                  if (step >= 5) {
                     this.log(`Skipping ${url}: the page kept navigating (now at ${workerPage.url()})`, Level.LOG);
                     return 'skipped';
                   }
-                  checkedUrl = documentUrl();
-                  let finalOrigin: string | null = null;
-                  try { finalOrigin = new URL(checkedUrl).origin; } catch { /* unparsable */ }
-                  if (!finalOrigin || finalOrigin === 'null') break; // about:blank etc.
-                  const finalPolicy = await robotsPolicyFor(finalOrigin, workerPage);
-                  if (this.isAborted) return 'skipped';
-                  if (!isAllowedByRobotsPolicy(finalPolicy, checkedUrl)) {
-                    const why = finalPolicy.status === 'unreachable' ? 'unreachable' : 'disallowing';
-                    this.log(`Skipping ${url}: navigated to ${checkedUrl}, ${finalOrigin}/robots.txt is ${why}`, Level.LOG);
-                    return finalPolicy.status === 'unreachable' ? 'skipped' : 'disallowed';
+                  const target = documentUrl();
+                  let origin: string | null = null;
+                  try { origin = new URL(target).origin; } catch { /* unparsable */ }
+                  if (!origin || origin === 'null') {
+                    this.log(`Skipping ${url}: the page left for ${target}`, Level.LOG);
+                    return 'skipped';
                   }
+                  if (!isUrlAllowedByConfig(target)) {
+                    this.log(`Skipping ${url}: landed on ${target}, excluded by the crawl's settings`, Level.LOG);
+                    return 'skipped';
+                  }
+                  if (crawlConfig.respectRobots) {
+                    const policy = await robotsPolicyFor(origin, workerPage);
+                    if (this.isAborted) return 'skipped';
+                    if (!isAllowedByRobotsPolicy(policy, target)) {
+                      const why = policy.status === 'unreachable' ? 'unreachable' : 'disallowing';
+                      this.log(`Skipping ${url}: landed on ${target}, ${origin}/robots.txt is ${why}`, Level.LOG);
+                      return policy.status === 'unreachable' ? 'skipped' : 'disallowed';
+                    }
+                    // The page may have moved again during the lookup: check that URL too.
+                    if (documentUrl() !== target) continue;
+                  }
+                  const key = normalizeUrl(target);
+                  if (key !== admittedKey) {
+                    if (key !== ownKey && !attempt.owned.includes(key)) {
+                      if (!reservations.admit(key, target, { url: target, depth }, false)) {
+                        this.log(`Skipping ${url}: landed on ${target}, already queued or crawled`, Level.LOG);
+                        return 'skipped';
+                      }
+                      attempt.owned.push(key);
+                    }
+                    // Keys of documents left behind are not needed any more.
+                    for (const k of attempt.owned.filter((k) => k !== key)) releaseOwned(k);
+                    attempt.owned = attempt.owned.filter((k) => k === key);
+                  }
+                  admittedKey = key;
+                  admittedUrl = target;
                 }
                 return this.isAborted ? 'skipped' : null;
               };
 
-              let refused = await checkCurrentDocument();
+              let refused = await admitCurrentDocument();
               if (refused) return refused;
-
-              // After the load, the page may still change its URL on its own (replaceState,
-              // pushState, SPA routing, a scripted navigation). That document is kept
-              // when it is allowed by robots.txt and the crawl's scope, under its own URL,
-              // unless another queued or crawled page already holds that URL's key; it is
-              // skipped (slot refunded) only when refused, out of scope or a duplicate.
-              // A key reserved for a moved-to URL belongs to this attempt (`attempt.owned`)
-              // and is given back unless the result is stored under it.
-              const ownKey = normalizeUrl(url);
-              let acceptedKey = normalizeUrl(checkedUrl);
-              let movedTo: string | null = null;
-              const acceptMovedDocument = async (): Promise<CrawlOutcome | null> => {
-                const before = checkedUrl;
-                const outcome = await checkCurrentDocument();
-                if (outcome || checkedUrl === before) return outcome;
-                if (!isUrlAllowedByConfig(checkedUrl)) {
-                  this.log(`Skipping ${url}: navigated to ${checkedUrl}, outside the crawl's scope`, Level.LOG);
-                  return 'skipped';
-                }
-                const key = normalizeUrl(checkedUrl);
-                if (key !== ownKey && key !== acceptedKey) {
-                  if (!attempt.owned.includes(key) &&
-                      !reservations.admit(key, checkedUrl, { url: checkedUrl, depth }, false)) {
-                    this.log(`Skipping ${url}: navigated to ${checkedUrl}, already queued or crawled`, Level.LOG);
-                    return 'skipped';
-                  }
-                  // Keys of documents left behind are not needed any more.
-                  for (const k of attempt.owned) if (k !== key) reservations.release(k);
-                  attempt.owned = [key];
-                }
-                acceptedKey = key;
-                movedTo = checkedUrl;
-                return null;
-              };
 
               await this.waitForPageReady(workerPage, currentWorkflow || []);
               await this.dismissOverlays(workerPage);
 
               // The content is attributed to the document it was read from: the read
               // returns that document's token and URL from the same evaluate. If the page
-              // moved between the robots/scope check and the read (or the raw HTML and
-              // the text came from different documents), the new URL is checked and the
+              // moved between the admission check and the read (or the raw HTML and the
+              // text came from different documents), the new URL is admitted and the
               // content read again, a bounded number of times.
               let captured: Awaited<ReturnType<typeof scrapePageContent>> | null = null;
               for (let read = 0; read < 3 && !captured; read++) {
-                refused = await acceptMovedDocument();
+                refused = await admitCurrentDocument();
                 if (refused) return refused;
                 const attemptRead = await scrapePageContent(workerPage, url);
-                if (!crawlConfig.respectRobots ||
-                    (attemptRead.read.consistent && attemptRead.read.documentUrl === checkedUrl)) {
+                if (attemptRead.read.consistent && attemptRead.read.documentUrl === admittedUrl) {
                   captured = attemptRead;
                 }
               }
@@ -1842,9 +1847,12 @@ export default class Interpreter extends EventEmitter {
               const pageResult = captured.result;
               const readToken = captured.read.documentToken;
               pageResult.metadata.depth = depth;
-              // Labelled with the URL the content was read from (already checked above);
-              // later movement of the page does not change what was read.
-              if (movedTo) pageResult.metadata.url = movedTo;
+              // Labelled with the URL the content was read from (admitted above), also
+              // after a plain redirect; later movement of the page does not relabel it.
+              if (admittedUrl !== url.replace(/#.*$/, '')) {
+                pageResult.metadata.url = admittedUrl;
+                pageResult.metadata.sourceURL = admittedUrl;
+              }
 
               // Screenshots are taken here instead of 2N after every crawl (#1105). They
               // are kept only if the page still shows the document the content came from.
@@ -1856,7 +1864,7 @@ export default class Interpreter extends EventEmitter {
                   this.log(`Not attaching screenshots of ${url}: the page left the captured document`, Level.WARN);
                 }
               }
-              attempt.storedKey = acceptedKey;
+              attempt.storedKey = admittedKey;
               resultSlots[slot] = pageResult;
               // Persist after the screenshot keys are attached, so the delta already
               // includes screenshotVisible/screenshotFullpage for this page.
