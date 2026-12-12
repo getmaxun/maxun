@@ -9,10 +9,23 @@ import { createHash } from 'crypto';
  * Robot name: the target plus a short hash of the configuration. Calling a
  * tool again with the same configuration reuses the robot. Callers hash the
  * configuration as it will be stored (scrape options normalized, empty options
- * left out), so equivalent calls get the same name.
+ * left out) and keys are hashed in sorted order, so equivalent calls get the
+ * same name.
  */
+/**
+ * JSON with object keys sorted at every level (array order kept, undefined
+ * values left out as JSON.stringify does), so key order never changes a hash.
+ */
+export const canonicalJson = (value: unknown): string => {
+  const sortKeys = (v: any): any => Array.isArray(v) ? v.map(sortKeys)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => [k, sortKeys(v[k])]))
+      : v;
+  return JSON.stringify(sortKeys(value)) ?? 'null';
+};
+
 export const robotNameFor = (label: string, target: string, config: unknown): string => {
-  const hash = createHash('sha256').update(JSON.stringify(config)).digest('hex').substring(0, 8);
+  const hash = createHash('sha256').update(canonicalJson(config)).digest('hex').substring(0, 8);
   const shortTarget = target.length > 80 ? `${target.substring(0, 77)}...` : target;
   return `MCP ${label}: ${shortTarget} [${hash}]`;
 };

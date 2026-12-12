@@ -37,3 +37,14 @@ test('a mode mismatch is reported as such', () => {
   assert.match(searchReuseConflict({ mode: 'scrape' }, { mode: 'discover' })!, /scrape mode, not discover mode/);
   assert.match(searchReuseConflict({}, { mode: 'discover' })!, /scrape mode/);
 });
+
+test('header order does not change the robot name', () => {
+  const a = robotNameFor('Scrape', 'example.com', { scrape_options: normalized({ headers: { 'X-A': '1', 'X-B': '2' } }) });
+  const b = robotNameFor('Scrape', 'example.com', { scrape_options: normalized({ headers: { 'X-B': '2', 'X-A': '1' } }) });
+  assert.equal(a, b);
+  const c = robotNameFor('Scrape', 'example.com', { scrape_options: normalized({ headers: { 'X-A': '2', 'X-B': '1' } }) });
+  assert.notEqual(a, c);
+  const order1 = robotNameFor('Scrape', 'example.com', { scrape_options: normalized({ includeTags: ['a', 'b'] }) });
+  const order2 = robotNameFor('Scrape', 'example.com', { scrape_options: normalized({ includeTags: ['b', 'a'] }) });
+  assert.notEqual(order1, order2);
+});
