@@ -369,7 +369,7 @@ export const getWorkflowPageScrapeOptions = (workflow: any, actionName: 'crawl' 
   const pairs = Array.isArray(workflow) ? workflow : [];
   for (const pair of pairs) {
     for (const action of pair?.what || []) {
-      if (action?.action === actionName && isPlainObject(action.args?.[0])) {
+      if (action?.action === actionName && Array.isArray(action.args) && isPlainObject(action.args[0])) {
         return readScrapeOptions(action.args[0].scrapeOptions, 'page');
       }
     }
@@ -436,6 +436,10 @@ export const validateWorkflowScrapeOptions = (
     }
     const what: any[] = [];
     for (const action of pair.what) {
+      if ((action?.action === 'crawl' || action?.action === 'search') && action.args !== undefined && !Array.isArray(action.args)) {
+        const field = action.action === 'crawl' ? 'crawlConfig' : 'searchConfig';
+        return fail(`The ${action.action} action's args must be an array holding the ${field}`, `${action.action}.args`);
+      }
       if ((action?.action === 'crawl' || action?.action === 'search') && isPlainObject(action.args?.[0])) {
         const field = action.action === 'crawl' ? 'crawlConfig' : 'searchConfig';
         const config = validateConfigScrapeOptions(action.args[0], field, options);
