@@ -8,7 +8,7 @@
     </div>
     将任何网站转化为结构化 API
 </h3>
-<p align="center"><a href="./README.md"><b>English</b></a> | <b>简体中文</b> | <a href="./README.ja.md">日本語</a></p>
+<p align="center"><a href="./README.md"><b>English</b></a> | <b>简体中文</b> | <a href="./README.zh-TW.md">繁體中文</a> | <a href="./README.ja.md">日本語</a></p>
 
 <p align="center">
 开源的 Web 数据平台，支持实时网页抓取、爬取、搜索、监控和 AI 数据提取。
@@ -35,17 +35,6 @@
 </td>
 <td width="80%" valign="middle">
 <a href="https://www.webshare.io/?referral_code=wwhk524ynls2"><strong>Webshare</strong></a> 提供即时访问超过 8000 万个来自 195 多个国家和地区的合规 IP 代理池，包括轮换住宅代理、静态 ISP 代理和数据中心代理，并提供完整的 API。其网络骨干带宽超过 100 Gbps，支持国家/地区、城市、州、邮政编码及 ASN 级别的精准定位，注册使用无需信用卡。<strong>免费套餐：</strong>10 个代理 IP + 每月 1GB 流量 · <strong>优惠码：</strong><code>MAXUN20</code> - 首次购买可享 8 折优惠。
-</td>
-</tr>
-
-<tr>
-<td width="20%" align="center" valign="middle">
-<a href="https://www.swiftproxy.net/?ref=maxun">
-  <img src="https://github.com/user-attachments/assets/a1d2309b-d3bd-45e6-8760-ce1f8dcd18b9" alt="Swiftproxy" width="240" height="130">
-</a>
-</td>
-<td width="80%" valign="middle">
-<a href="https://www.swiftproxy.net/?ref=maxun"><strong>Swiftproxy</strong></a> 在全球 220 多个地区提供超过 9000 万个住宅 IP，帮助 Maxun 用户抓取网站、访问地理位置限制内容，以及从不同地区收集网页数据。支持轮换和静态住宅代理、HTTP(S) 及 SOCKS5 协议。<strong>提供免费测试。优惠码：</strong><code>PROXY90</code> - 可享 9 折优惠。
 </td>
 </tr>
 
