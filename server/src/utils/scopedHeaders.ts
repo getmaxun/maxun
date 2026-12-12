@@ -6,9 +6,13 @@
  *
  * Playwright applies header overrides to every hop of a redirect and does not
  * route the hops themselves, so a request that gets the headers is fetched
- * here without following redirects. When the redirect chain stays in scope the
- * browser is handed the request with the headers (all hops are trusted);
- * otherwise it gets the redirect response and follows it without them.
+ * here with redirects followed by hand, each hop exactly once (a one-shot
+ * redirect is never replayed): in-scope hops carry the headers; the first hop
+ * that leaves the scope is not fetched here at all, the browser is handed the
+ * redirect to it and follows it without the headers. A chain that ends in
+ * scope is fulfilled with its final response (an HTML document gets a <base>
+ * for the final URL so relative links resolve as they would there). The
+ * browser is never asked to send the headers itself.
  *
  * Kept in sync with maxun-core/src/utils/scopedHeaders.ts (the engine uses its
  * own copy for crawl and search pages).
@@ -79,6 +83,12 @@ export interface ScopedHeaderRouteOptions {
    * null/undefined to allow.
    */
   isBlocked?: (url: string) => Promise<string | null | undefined>;
+  /**
+   * Called when a document request is fulfilled from an in-scope redirect
+   * chain: the browser keeps the requested URL, `finalUrl` is where the chain
+   * ended.
+   */
+  onRedirected?: (requestedUrl: string, finalUrl: string) => void;
 }
 
 /**
@@ -108,53 +118,97 @@ export async function routeWithScopedHeaders(route: any, options: ScopedHeaderRo
     return;
   }
 
-  let response: any;
-  try {
-    response = await route.fetch({ headers, maxRedirects: 0, timeout });
-  } catch {
-    // Not retried without the headers: an unauthenticated copy of the page
-    // would silently replace the one asked for.
-    await route.abort('failed').catch(() => {});
-    return;
-  }
-
   const method = String(request.method() || 'GET').toUpperCase();
-  const location = response.headers()['location'];
-  if (isRedirectStatus(response.status()) && location && (method === 'GET' || method === 'HEAD')) {
+  const followable = method === 'GET' || method === 'HEAD';
+  const fetched: any[] = [];
+  try {
     let current = request.url();
-    let next: string = location;
-    let staysInScope = false;
-    for (let hop = 0; hop < MAX_REDIRECT_HOPS; hop++) {
-      let target: string;
-      try {
-        target = new URL(next, current).href;
-      } catch {
-        break;
-      }
-      if (!options.inScope(target) || await blocked(target)) break;
-      let hopResponse: any;
-      try {
-        hopResponse = await route.fetch({ url: target, method, headers, maxRedirects: 0, timeout });
-      } catch {
-        break;
-      }
-      const hopLocation = hopResponse.headers()['location'];
-      if (isRedirectStatus(hopResponse.status()) && hopLocation) {
-        current = target;
-        next = hopLocation;
-        continue;
-      }
-      staysInScope = true;
-      break;
-    }
-    if (staysInScope) {
-      // Every hop is trusted: let the browser follow the chain with the headers.
-      await route.fallback({ headers }).catch(() => {});
+    let response: any;
+    try {
+      response = await route.fetch({ headers, maxRedirects: 0, timeout });
+    } catch {
+      // Not retried without the headers: an unauthenticated copy of the page
+      // would silently replace the one asked for.
+      await route.abort('failed').catch(() => {});
       return;
     }
-  }
+    fetched.push(response);
 
-  // Final response, or a redirect out of scope: the browser follows it
-  // without the custom headers.
-  await route.fulfill({ response }).catch(() => {});
+    for (let hop = 0; ; hop++) {
+      const location = response.headers()['location'];
+      if (!isRedirectStatus(response.status()) || !location || !followable) break;
+      let target: string;
+      try {
+        target = new URL(location, current).href;
+      } catch {
+        break;
+      }
+      if (!options.inScope(target)) {
+        // Leaves the scope: the browser follows this redirect itself, without
+        // the custom headers. Location is made absolute, since the browser
+        // resolves it against the URL it requested, not the hop's.
+        await fulfillWith(route, response, { location: target });
+        return;
+      }
+      if (hop >= MAX_REDIRECT_HOPS) {
+        await route.abort('failed').catch(() => {});
+        return;
+      }
+      if (await blocked(target)) {
+        await route.abort('blockedbyclient').catch(() => {});
+        return;
+      }
+      try {
+        response = await route.fetch({ url: target, method, headers, maxRedirects: 0, timeout });
+      } catch {
+        await route.abort('failed').catch(() => {});
+        return;
+      }
+      fetched.push(response);
+      current = target;
+    }
+
+    const redirectedDocument = current !== request.url() && request.resourceType() === 'document';
+    if (redirectedDocument) options.onRedirected?.(request.url(), current);
+    await fulfillWith(route, response, { baseUrl: redirectedDocument ? current : undefined });
+  } finally {
+    // route.fetch keeps each body until disposed.
+    for (const response of fetched) {
+      try { await response.dispose(); } catch {}
+    }
+  }
+}
+
+/**
+ * Fulfills the routed request with a fetched response. The body is already
+ * decoded, so encoding / length headers are dropped.
+ */
+async function fulfillWith(route: any, response: any, opts: { location?: string; baseUrl?: string }): Promise<void> {
+  try {
+    const headers: Record<string, string> = { ...response.headers() };
+    delete headers['content-encoding'];
+    delete headers['content-length'];
+    delete headers['transfer-encoding'];
+    if (opts.location) headers['location'] = opts.location;
+    let body: Buffer = await response.body();
+    if (opts.baseUrl && /text\/html/i.test(headers['content-type'] || '')) {
+      body = injectBase(body, opts.baseUrl);
+    }
+    await route.fulfill({ status: response.status(), headers, body });
+  } catch {
+    await route.abort('failed').catch(() => {});
+  }
+}
+
+/** Adds <base href> for `url` to an HTML document that has none. */
+export function injectBase(body: Buffer, url: string): Buffer {
+  // latin1 maps bytes 1:1, so any charset survives the round trip.
+  const html = body.toString('latin1');
+  if (/<base[\s>]/i.test(html)) return body;
+  const tag = `<base href="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
+  const head = html.match(/<head[^>]*>/i);
+  const out = head
+    ? html.slice(0, head.index! + head[0].length) + tag + html.slice(head.index! + head[0].length)
+    : tag + html;
+  return Buffer.from(out, 'latin1');
 }

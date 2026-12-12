@@ -24,6 +24,11 @@ interface PageState {
   snapshot?: { url: string; html: Promise<string> };
   /** Scrape options already applied to this page (request-level settings). */
   appliedOptions?: ScrapeOptions;
+  /**
+   * Documents served from an in-scope redirect chain with custom headers keep
+   * the requested URL in the browser; requested URL -> where the chain ended.
+   */
+  redirectedTo?: Map<string, string>;
 }
 
 const pageStates = new WeakMap<Page, PageState>();
@@ -153,6 +158,9 @@ async function applyRequestOptions(page: Page, options: ScrapeOptions, targetUrl
         inScope: (url) => isInHeaderScope(url, headerScope),
         timeout: options.timeout ?? 30000,
         isBlocked: checkRequestUrl,
+        onRedirected: (from, to) => {
+          (state.redirectedTo ??= new Map()).set(from, to);
+        },
       });
     }).catch((err: any) => logger.log('warn', `[Scrape] Custom headers / ad blocking could not be enabled: ${err?.message}`));
   }
@@ -407,7 +415,9 @@ export async function convertPageToMarkdown(url: string, page: Page, options: Sc
   try {
     logger.log('info', `[Scrape] Using existing page instance for markdown conversion of ${url}`);
     const cleanedHtml = await getCleanHtml(page, url, options);
-    return await parseMarkdown(cleanedHtml, page.url() || url, { onlyMainContent: options.onlyMainContent });
+    const pageUrl = page.url() || url;
+    const baseUrl = ensurePageState(page).redirectedTo?.get(pageUrl) ?? pageUrl;
+    return await parseMarkdown(cleanedHtml, baseUrl, { onlyMainContent: options.onlyMainContent });
   } catch (error: any) {
     logger.error(`[Scrape] Error during markdown conversion: ${error.message}`);
     throw error;

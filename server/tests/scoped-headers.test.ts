@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import * as serverCopy from '../src/utils/scopedHeaders';
 import * as engineCopy from '../../maxun-core/src/utils/scopedHeaders';
 
-type Reply = { status: number; location?: string };
-
-/** Minimal stand-in for a Playwright Route. */
-const fakeRoute = (url: string, replies: Record<string, Reply>, opts: { method?: string; resourceType?: string } = {}) => {
+/**
+ * Stand-in for a Playwright Route whose fetch() performs a real HTTP request
+ * (redirects not followed, like route.fetch with maxRedirects: 0).
+ */
+const httpRoute = (url: string, opts: { method?: string; resourceType?: string } = {}) => {
   const calls: any[] = [];
+  let disposed = 0;
+  let fetched = 0;
   const route = {
     calls,
+    get undisposed() { return fetched - disposed; },
     request: () => ({
       url: () => url,
       headers: () => ({ accept: '*/*' }),
@@ -17,16 +23,46 @@ const fakeRoute = (url: string, replies: Record<string, Reply>, opts: { method?:
       resourceType: () => opts.resourceType || 'document',
     }),
     fetch: async (o: any) => {
-      const target = o.url || url;
-      calls.push(['fetch', target, o.headers['x-secret'] ?? null]);
-      const reply = replies[target] || { status: 200 };
-      return { status: () => reply.status, headers: () => (reply.location ? { location: reply.location } : {}) };
+      const res = await fetch(o.url || url, { method: o.method || opts.method || 'GET', headers: o.headers, redirect: 'manual' });
+      const body = Buffer.from(await res.arrayBuffer());
+      const headers: Record<string, string> = {};
+      res.headers.forEach((v, k) => { headers[k] = v; });
+      fetched++;
+      return { status: () => res.status, headers: () => headers, body: async () => body, dispose: async () => { disposed++; } };
     },
     fallback: async (o?: any) => { calls.push(['fallback', o?.headers?.['x-secret'] ?? null]); },
-    fulfill: async (o: any) => { calls.push(['fulfill', o.response.status()]); },
+    fulfill: async (o: any) => { calls.push(['fulfill', o.status, o.headers.location ?? null, o.body.toString('latin1')]); },
     abort: async (reason: string) => { calls.push(['abort', reason]); },
   };
   return route;
+};
+
+/** Two local origins: "in" (in scope) and "out". Records what each received. */
+const startServers = async () => {
+  const seen: Array<[string, string, string | null]> = [];
+  let ticketUsed = false;
+  const outServer = createServer((q, s) => { seen.push(['out', q.url!, (q.headers['x-secret'] as string) ?? null]); s.end('outside'); });
+  await new Promise<void>((r) => outServer.listen(0, '127.0.0.1', r));
+  const out = `http://127.0.0.1:${(outServer.address() as AddressInfo).port}`;
+  const inServer = createServer((q, s) => {
+    const secret = (q.headers['x-secret'] as string) ?? null;
+    seen.push(['in', q.url!, secret]);
+    const redirect = (to: string) => { s.writeHead(302, { location: to }); s.end(); };
+    if (q.url === '/ticket') {
+      if (ticketUsed) { s.writeHead(403); return s.end('replayed'); }
+      ticketUsed = true;
+      return redirect('/content');
+    }
+    if (q.url === '/away') return redirect(`${out}/landing`);
+    if (q.url === '/a') return redirect('/b');
+    if (q.url === '/b') return secret ? redirect(`${out}/landing`) : (s.writeHead(401), s.end('no auth'));
+    if (q.url === '/docs') return redirect('/docs/');
+    s.writeHead(200, { 'content-type': 'text/html' });
+    s.end(`<html><head></head><body>${q.url} ${secret ? 'authed' : 'anon'}</body></html>`);
+  });
+  await new Promise<void>((r) => inServer.listen(0, '127.0.0.1', r));
+  const inside = `http://127.0.0.1:${(inServer.address() as AddressInfo).port}`;
+  return { seen, inside, out, close: () => { inServer.close(); outServer.close(); } };
 };
 
 for (const [label, mod] of [['server', serverCopy], ['engine', engineCopy]] as const) {
@@ -43,51 +79,61 @@ for (const [label, mod] of [['server', serverCopy], ['engine', engineCopy]] as c
   });
 
   test(`${label}: third-party requests pass through without the headers`, async () => {
-    const route = fakeRoute('https://tracker.test/pixel', {}, { resourceType: 'image' });
+    const route = httpRoute('https://tracker.test/pixel', { resourceType: 'image' });
     await mod.routeWithScopedHeaders(route, options);
     assert.deepEqual(route.calls, [['fallback', null]]);
   });
 
-  test(`${label}: in-scope requests are fetched with the headers`, async () => {
-    const route = fakeRoute('http://example.com/page', {});
+  test(`${label}: streaming requests pass through without the headers`, async () => {
+    const route = httpRoute('http://example.com/events', { resourceType: 'eventsource' });
     await mod.routeWithScopedHeaders(route, options);
-    assert.deepEqual(route.calls, [['fetch', 'http://example.com/page', 's'], ['fulfill', 200]]);
+    assert.deepEqual(route.calls, [['fallback', null]]);
   });
 
-  test(`${label}: a redirect leaving the scope is followed without the headers`, async () => {
-    const route = fakeRoute('http://example.com/go', { 'http://example.com/go': { status: 302, location: 'https://other.test/landing' } });
-    await mod.routeWithScopedHeaders(route, options);
-    assert.deepEqual(route.calls, [['fetch', 'http://example.com/go', 's'], ['fulfill', 302]]);
-  });
-
-  test(`${label}: a redirect chain leaving the scope on a later hop is not handed the headers`, async () => {
-    const route = fakeRoute('http://example.com/a', {
-      'http://example.com/a': { status: 301, location: '/b' },
-      'http://example.com/b': { status: 302, location: 'https://other.test/' },
-    });
-    await mod.routeWithScopedHeaders(route, options);
-    assert.deepEqual(route.calls.at(-1), ['fulfill', 301]);
-  });
-
-  test(`${label}: a redirect chain that stays in scope keeps the headers`, async () => {
-    const route = fakeRoute('http://example.com/', { 'http://example.com/': { status: 301, location: 'https://www.example.com/' } });
-    await mod.routeWithScopedHeaders(route, options);
-    assert.deepEqual(route.calls, [
-      ['fetch', 'http://example.com/', 's'],
-      ['fetch', 'https://www.example.com/', 's'],
-      ['fallback', 's'],
-    ]);
-  });
-
-  test(`${label}: blocked destinations are aborted before any fetch`, async () => {
-    const route = fakeRoute('http://example.com/', {});
+  test(`${label}: blocked destinations are aborted before any request`, async () => {
+    const route = httpRoute('http://example.com/');
     await mod.routeWithScopedHeaders(route, { ...options, isBlocked: async () => 'private address' });
     assert.deepEqual(route.calls, [['abort', 'blockedbyclient']]);
   });
 
-  test(`${label}: streaming requests pass through without the headers`, async () => {
-    const route = fakeRoute('http://example.com/events', {}, { resourceType: 'eventsource' });
-    await mod.routeWithScopedHeaders(route, options);
-    assert.deepEqual(route.calls, [['fallback', null]]);
+  test(`${label}: redirects are followed once, with the headers only in scope`, async () => {
+    const srv = await startServers();
+    try {
+      const local = mod.headerScopeFor(srv.inside);
+      const opts = { headers: { 'x-secret': 's' }, inScope: (u: string) => mod.isInHeaderScope(u, local) };
+
+      // One-shot 302: followed once, never replayed; fulfilled with the final page.
+      let redirected: string[] = [];
+      let route = httpRoute(`${srv.inside}/ticket`);
+      await mod.routeWithScopedHeaders(route, { ...opts, onRedirected: (from, to) => { redirected = [from, to]; } });
+      assert.equal(route.calls.length, 1);
+      assert.equal(route.calls[0][1], 200);
+      assert.match(route.calls[0][3], /\/content authed/);
+      assert.match(route.calls[0][3], new RegExp(`<base href="${srv.inside}/content">`));
+      assert.deepEqual(redirected, [`${srv.inside}/ticket`, `${srv.inside}/content`]);
+      assert.equal(route.undisposed, 0);
+
+      // 302 out of scope: the browser gets the redirect, nothing reaches the other origin from here.
+      route = httpRoute(`${srv.inside}/away`);
+      await mod.routeWithScopedHeaders(route, opts);
+      assert.deepEqual(route.calls.map((c) => c.slice(0, 3)), [['fulfill', 302, `${srv.out}/landing`]]);
+
+      // Multi-hop: the in-scope intermediate hop keeps the headers; the hop leaving scope is handed over.
+      route = httpRoute(`${srv.inside}/a`);
+      await mod.routeWithScopedHeaders(route, opts);
+      assert.deepEqual(route.calls.map((c) => c.slice(0, 3)), [['fulfill', 302, `${srv.out}/landing`]]);
+
+      // In-scope chain ending on a page that needs the headers.
+      route = httpRoute(`${srv.inside}/docs`);
+      await mod.routeWithScopedHeaders(route, opts);
+      assert.match(route.calls[0][3], /\/docs\/ authed/);
+      assert.equal(route.undisposed, 0);
+
+      assert.equal(srv.seen.filter(([, url]) => url === '/ticket').length, 1);
+      assert.deepEqual(srv.seen.filter(([where]) => where === 'out'), []);
+      assert.ok(srv.seen.filter(([where]) => where === 'in').every(([, , secret]) => secret === 's'));
+    } finally {
+      srv.close();
+    }
   });
 }

@@ -746,7 +746,11 @@ export default class Interpreter extends EventEmitter {
     page: Page,
     opts: PageScrapeOptions,
     targetUrl: string,
-  ): Promise<{ restore: () => Promise<void>; setHeaderScope: (url: string) => void }> {
+  ): Promise<{
+    restore: () => Promise<void>;
+    setHeaderScope: (url: string) => void;
+    landedUrl: (url: string) => string;
+  }> {
     const restores: Array<() => Promise<void>> = [];
 
     // Cookies this action sets, keyed JSON [name, domain, path], with the cookie each one
@@ -773,6 +777,9 @@ export default class Interpreter extends EventEmitter {
 
     const headers = opts.headers && Object.keys(opts.headers).length > 0 ? opts.headers : undefined;
     let headerScope: string[] = targetUrl ? headerScopeFor(targetUrl) : [];
+    // Documents served from an in-scope redirect chain keep the requested URL
+    // in the browser; this maps it to where the chain ended.
+    const redirectedTo = new Map<string, string>();
     if (headers || opts.blockAds) {
       // Headers are added per request through a route rather than
       // page.setExtraHTTPHeaders, which replaces (and cannot read back) any
@@ -790,6 +797,7 @@ export default class Interpreter extends EventEmitter {
           inScope: (url) => isInHeaderScope(url, headerScope),
           timeout: opts.timeout ?? 30000,
           isBlocked: this.options.requestGuard,
+          onRedirected: (from, to) => { redirectedTo.set(from, to); },
         });
       };
       try {
@@ -807,6 +815,7 @@ export default class Interpreter extends EventEmitter {
         }
       },
       setHeaderScope: (url: string) => { headerScope = headerScopeFor(url); },
+      landedUrl: (url: string) => redirectedTo.get(url) ?? url,
     };
   }
 
@@ -1381,6 +1390,7 @@ export default class Interpreter extends EventEmitter {
 
         let restoreCrawlOptions: () => Promise<void> = async () => {};
         let setCrawlHeaderScope: (url: string) => void = () => {};
+        let crawlLandedUrl: (url: string) => string = (url) => url;
         try {
           const currentUrl = page.url();
           this.log(`Current page URL: ${currentUrl}`, Level.LOG);
@@ -1401,7 +1411,7 @@ export default class Interpreter extends EventEmitter {
           const needsRequestOptions = !!(crawlScrapeOptions.headers || crawlScrapeOptions.cookies?.length);
           let baseUrl = needsRequestOptions && requestedUrl ? requestedUrl : page.url();
 
-          ({ restore: restoreCrawlOptions, setHeaderScope: setCrawlHeaderScope } =
+          ({ restore: restoreCrawlOptions, setHeaderScope: setCrawlHeaderScope, landedUrl: crawlLandedUrl } =
             await this.applyScrapeOptionsToPage(page, crawlScrapeOptions, baseUrl));
 
           if (needsRequestOptions && requestedUrl) {
@@ -1409,7 +1419,7 @@ export default class Interpreter extends EventEmitter {
             // authenticated request lands (e.g. example.com -> www.example.com).
             try {
               await page.goto(requestedUrl, { waitUntil: 'domcontentloaded', timeout: crawlScrapeOptions.timeout ?? 30000 });
-              const landed = page.url();
+              const landed = crawlLandedUrl(page.url());
               if (/^https?:/i.test(landed)) baseUrl = landed;
             } catch (err: any) {
               this.log(`Reloading ${requestedUrl} with request options failed: ${err?.message}`, Level.WARN);
