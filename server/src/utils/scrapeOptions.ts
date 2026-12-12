@@ -18,6 +18,12 @@ export type UnknownKeyMode = 'reject' | 'strip';
 
 export interface ValidationOptions {
   unknownKeys: UnknownKeyMode;
+  /**
+   * Skip the per-page wait budget check (validateConfigScrapeOptions /
+   * validateWorkflowScrapeOptions). Update routes set it because they patch
+   * limits afterwards, then call checkWorkflowPageWaitBudget on the result.
+   */
+  skipWaitBudget?: boolean;
 }
 
 export type ValidationResult<T> =
@@ -419,8 +425,10 @@ const pagesWaitedOn = (config: Record<string, any>, field: string): number => {
       || (Array.isArray(config.outputFormats) && config.outputFormats.length > 0);
     if (!scrapes) return 0;
   }
-  const limit = toInteger(config.limit);
-  return limit !== null && limit > 0 ? limit : 1;
+  // As the engine counts: it keeps opening pages while fewer than `limit`
+  // succeeded, so a fractional limit such as 10.5 allows 11.
+  const raw = typeof config.limit === 'string' && config.limit.trim() !== '' ? Number(config.limit) : config.limit;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.ceil(raw) : 1;
 };
 
 /**
@@ -491,8 +499,10 @@ export const validateConfigScrapeOptions = <T>(
   if (!result.ok) return result;
   const { scrapeOptions: _omit, ...rest } = config as Record<string, any>;
   const value = result.value ? { ...rest, scrapeOptions: result.value } : rest;
-  const budget = checkPageWaitBudget(value, field);
-  if (!budget.ok) return budget;
+  if (!options.skipWaitBudget) {
+    const budget = checkPageWaitBudget(value, field);
+    if (!budget.ok) return budget;
+  }
   return { ok: true, value: value as T };
 };
 

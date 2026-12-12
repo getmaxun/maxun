@@ -82,3 +82,19 @@ test('the scrape budget covers sequential navigations and a selector wait that n
   assert.equal(scrapeTimeoutBudget({}), 122500);
   assert.ok(scrapeTimeoutBudget({ timeout: 1000 }) >= 120000);
 });
+
+test('a fractional limit counts the pages the engine would open', () => {
+  const opts = { unknownKeys: 'reject' as const };
+  assert.equal(validateConfigScrapeOptions({ limit: 10.5, scrapeOptions: { waitFor: 60000 } }, 'crawlConfig', opts).ok, false);
+  assert.equal(validateConfigScrapeOptions({ limit: '9', scrapeOptions: { waitFor: 60000 } }, 'crawlConfig', opts).ok, true);
+});
+
+test('an update can lower the limit after replacing the workflow', () => {
+  const workflow = [{ where: {}, what: [{ action: 'crawl', args: [{ limit: 20, scrapeOptions: { waitFor: 60000 } }] }] }];
+  assert.equal(validateWorkflowScrapeOptions(workflow, { unknownKeys: 'reject' }).ok, false);
+  const validated = validateWorkflowScrapeOptions(workflow, { unknownKeys: 'reject', skipWaitBudget: true });
+  assert.equal(validated.ok, true);
+  if (!validated.ok) return;
+  validated.value[0].what[0].args[0].limit = 5;
+  assert.equal(checkWorkflowPageWaitBudget(validated.value).ok, true);
+});

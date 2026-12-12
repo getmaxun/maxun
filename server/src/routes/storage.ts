@@ -457,7 +457,8 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
       : (Array.isArray(robot.recording?.workflow) ? [...robot.recording.workflow] : []);
 
     if (Array.isArray(incomingWorkflow)) {
-      const validatedWorkflow = validateWorkflowScrapeOptions(workflow, { unknownKeys: 'strip' });
+      // The wait budget is checked once the limit patches below are applied.
+      const validatedWorkflow = validateWorkflowScrapeOptions(workflow, { unknownKeys: 'strip', skipWaitBudget: true });
       if (!validatedWorkflow.ok) return res.status(400).json(validationErrorBody(validatedWorkflow));
       workflow = validatedWorkflow.value;
     }
@@ -547,6 +548,10 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
           error: error instanceof Error ? error.message : 'Invalid limit update',
         });
       }
+    }
+
+    // On the final workflow, after the replacement and every limit patch.
+    if (Array.isArray(incomingWorkflow) || (Array.isArray(limits) && limits.length > 0)) {
       const waitBudget = checkWorkflowPageWaitBudget(workflow);
       if (!waitBudget.ok) return res.status(400).json(validationErrorBody(waitBudget));
     }
