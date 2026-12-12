@@ -265,3 +265,96 @@ test('reports a network failure as a plain error', async () => {
       error instanceof Error && !(error instanceof TaskadeApiError) && error.message.startsWith('Taskade request failed:')
   );
 });
+
+// taskade.ts loads the Robot and Run models, and the models need the database
+// variables to load. Each test stubs every query, so no database is used.
+async function loadTaskadeQueue() {
+  const defaults: Record<string, string> = { DB_USER: 'test', DB_PASSWORD: 'test', DB_HOST: '127.0.0.1', DB_PORT: '5432', DB_NAME: 'test' };
+  for (const [name, value] of Object.entries(defaults)) {
+    if (!process.env[name]) process.env[name] = value;
+  }
+  const queue = await import('../src/workflow-management/integrations/taskade');
+  const { default: Robot } = await import('../src/models/Robot');
+  const { default: Run } = await import('../src/models/Run');
+  const api = await import('../src/workflow-management/integrations/taskade-api');
+  for (const runId of Object.keys(queue.taskadeUpdateTasks)) delete queue.taskadeUpdateTasks[runId];
+  return { queue, Robot, Run, api };
+}
+
+function robotRow(fields: Record<string, unknown>) {
+  return { recording_meta: { id: 'robot-1', name: 'Products' }, ...fields } as any;
+}
+
+test('queues a run only when the robot has a Taskade token and project, with that project', async (t) => {
+  const { queue, Robot } = await loadTaskadeQueue();
+  const findOne = t.mock.method(Robot, 'findOne', async () => robotRow({ taskade_access_token: null, taskade_project_id: null }));
+  assert.equal(await queue.queueTaskadeUpdate('robot-1', 'run-1'), false);
+
+  findOne.mock.mockImplementation(async () => robotRow({ taskade_access_token: 'token-a', taskade_project_id: null }));
+  assert.equal(await queue.queueTaskadeUpdate('robot-1', 'run-2'), false);
+  assert.deepEqual(Object.keys(queue.taskadeUpdateTasks), []);
+
+  findOne.mock.mockImplementation(async () => robotRow({ taskade_access_token: 'token-a', taskade_project_id: 'project-a' }));
+  assert.equal(await queue.queueTaskadeUpdate('robot-1', 'run-3'), true);
+  assert.deepEqual(queue.taskadeUpdateTasks['run-3'], {
+    robotId: 'robot-1',
+    runId: 'run-3',
+    projectId: 'project-a',
+    connection: queue.taskadeConnectionVersion('token-a'),
+  });
+  delete queue.taskadeUpdateTasks['run-3'];
+});
+
+test('a full queue refuses a new run and keeps every pending run', async () => {
+  const { queue } = await loadTaskadeQueue();
+  const task = (runId: string) => ({ robotId: 'robot-1', runId, projectId: 'project-a', connection: 'connection-a' });
+  try {
+    for (let i = 0; i < 1000; i++) {
+      assert.equal(queue.addTaskadeUpdateTask(`run-${i}`, task(`run-${i}`)), true);
+    }
+    assert.equal(queue.addTaskadeUpdateTask('run-new', task('run-new')), false);
+    assert.equal(Object.keys(queue.taskadeUpdateTasks).length, 1000);
+    assert.ok(queue.taskadeUpdateTasks['run-0']);
+    assert.equal(queue.taskadeUpdateTasks['run-new'], undefined);
+  } finally {
+    for (const runId of Object.keys(queue.taskadeUpdateTasks)) delete queue.taskadeUpdateTasks[runId];
+  }
+});
+
+test('sends a queued run to the project that was selected when it was queued', async (t) => {
+  const { queue, Robot, Run, api } = await loadTaskadeQueue();
+  t.mock.method(Robot, 'findOne', async () => robotRow({ taskade_access_token: 'token-a', taskade_project_id: 'project-b' }));
+  t.mock.method(Run, 'findOne', async () => ({
+    runId: 'run-1',
+    status: 'success',
+    finishedAt: 'today',
+    serializableOutput: { scrapeList: { 'List 1': [{ Name: 'Blue mug' }] } },
+  }) as any);
+  const create = t.mock.method(api, 'createTaskadeTasks', async () => 1);
+
+  await queue.updateTaskade({
+    robotId: 'robot-1',
+    runId: 'run-1',
+    projectId: 'project-a',
+    connection: queue.taskadeConnectionVersion('token-a'),
+  });
+
+  assert.equal(create.mock.callCount(), 1);
+  assert.equal(create.mock.calls[0].arguments[0], 'token-a');
+  assert.equal(create.mock.calls[0].arguments[1], 'project-a');
+});
+
+test('skips a queued run when the Taskade connection was removed or replaced', async (t) => {
+  const { queue, Robot, Run, api } = await loadTaskadeQueue();
+  const findRobot = t.mock.method(Robot, 'findOne', async () => robotRow({ taskade_access_token: 'token-b', taskade_project_id: 'project-b' }));
+  const findRun = t.mock.method(Run, 'findOne', async () => null);
+  const create = t.mock.method(api, 'createTaskadeTasks', async () => 1);
+  const task = { robotId: 'robot-1', runId: 'run-1', projectId: 'project-a', connection: queue.taskadeConnectionVersion('token-a') };
+
+  await queue.updateTaskade(task);
+  findRobot.mock.mockImplementation(async () => robotRow({ taskade_access_token: null, taskade_project_id: null }));
+  await queue.updateTaskade(task);
+
+  assert.equal(findRun.mock.callCount(), 0);
+  assert.equal(create.mock.callCount(), 0);
+});
