@@ -14,6 +14,12 @@ interface PageState {
   pending: number;
   /** URL the page was last made ready for (wait + overlay dismissal). */
   readyFor?: string;
+  /**
+   * URL the page last waited on (settle wait only, without overlay
+   * dismissal): a screenshot sets this, so a later text / markdown capture
+   * skips the wait but still dismisses overlays.
+   */
+  settledFor?: string;
   /** Cleaned DOM snapshot shared by the markdown and HTML formats. */
   snapshot?: { url: string; html: Promise<string> };
   /** Scrape options already applied to this page (request-level settings). */
@@ -50,6 +56,7 @@ function ensurePageState(page: Page): PageState {
   page.on('framenavigated', (frame) => {
     if (frame !== page.mainFrame()) return;
     state.readyFor = undefined;
+    state.settledFor = undefined;
     state.snapshot = undefined;
   });
   return state;
@@ -248,9 +255,10 @@ async function preparePage(page: Page, url: string, options: ScrapeOptions = {})
   const state = ensurePageState(page);
   const key = normaliseUrl(page.url() || url);
   if (state.readyFor === key) return;
-  await waitForPageReadyWithOptions(page, options);
+  if (state.settledFor !== key) await waitForPageReadyWithOptions(page, options);
   await dismissOverlays(page);
   state.readyFor = normaliseUrl(page.url() || url);
+  state.settledFor = state.readyFor;
 }
 
 const lastRequestedTarget = new WeakMap<object, string>();
@@ -498,10 +506,13 @@ export async function convertPageToScreenshot(url: string, page: Page, fullPage:
 
     await gotoWithFallback(page, url, true, options);
     // Skip the settle wait if another format already waited on this URL.
+    // Overlays are left alone (the screenshot shows the page as loaded), so
+    // only settledFor is set: a later textual format still dismisses them.
     const state = ensurePageState(page);
-    if (state.readyFor !== normaliseUrl(page.url() || url)) {
+    const key = normaliseUrl(page.url() || url);
+    if (state.readyFor !== key && state.settledFor !== key) {
       await waitForPageReadyWithOptions(page, options);
-      state.readyFor = normaliseUrl(page.url() || url);
+      state.settledFor = normaliseUrl(page.url() || url);
     }
     await page.waitForFunction(
       () => Array.from(document.images).every(img => img.complete),
