@@ -8,7 +8,7 @@ import {
   robotsPolicyCrawlDelay,
   robotsPolicyFromResponse,
 } from '../../maxun-core/src/utils/robots';
-import { HostThrottle, UrlReservations, insertByDepth } from '../../maxun-core/src/utils/crawl';
+import { HostThrottle, UrlReservations, insertByDepth, withDeadline } from '../../maxun-core/src/utils/crawl';
 import { crawlConfigIdentity } from '../src/utils/crawl-options';
 
 const rules = (text: string) => parseRobotsContent(`User-agent: *\n${text}`);
@@ -133,7 +133,7 @@ test('HostThrottle spaces starts to one host by the delay, measured at start tim
   const c = fakeClock();
   const t = new HostThrottle(c.now, c.sleep);
   const starts: number[] = [];
-  const go = async () => { assert.equal(await t.acquire('h', 1000, () => false), true); starts.push(c.now()); };
+  const go = async () => { const r = await t.run('h', 1000, () => false, () => c.now()); assert.ok(r.started); starts.push(r.value); };
   await go();
   // A stall far past the delay: the next start may go at once...
   c.advance(5000);
@@ -142,8 +142,8 @@ test('HostThrottle spaces starts to one host by the delay, measured at start tim
   await go();
   assert.deepEqual(starts, [0, 5000, 6000]);
   // Other hosts and hosts without a delay are not held back.
-  assert.equal(await t.acquire('other', 1000, () => false), true);
-  assert.equal(await t.acquire('h', null, () => false), true);
+  assert.equal((await t.run('other', 1000, () => false, () => 0)).started, true);
+  assert.equal((await t.run('h', null, () => false, () => 0)).started, true);
   assert.equal(c.now(), 6000);
 });
 
@@ -152,7 +152,8 @@ test('HostThrottle: concurrent waiters resuming together still start a delay apa
   const timers: Array<{ at: number; resolve: () => void }> = [];
   const t = new HostThrottle(() => now, (ms) => new Promise((resolve) => timers.push({ at: now + ms, resolve })));
   const starts: number[] = [];
-  const waiters = [0, 1, 2].map(() => t.acquire('h', 1000, () => false).then(() => starts.push(now)));
+  // starts are recorded by the start callback itself, i.e. at the navigation call.
+  const waiters = [0, 1, 2].map(() => t.run('h', 1000, () => false, () => starts.push(now)));
   await new Promise((r) => setImmediate(r));
   // Stall: the event loop comes back long after every reserved time.
   while (timers.length) {
@@ -170,11 +171,13 @@ test('HostThrottle: concurrent waiters resuming together still start a delay apa
 test('HostThrottle stops waiting on abort without recording a start', async () => {
   const c = fakeClock();
   const t = new HostThrottle(c.now, c.sleep);
-  await t.acquire('h', 10000, () => false);
+  await t.run('h', 10000, () => false, () => 0);
   let aborted = false;
-  const p = t.acquire('h', 10000, () => aborted);
+  let called = false;
+  const p = t.run('h', 10000, () => aborted, () => { called = true; });
   aborted = true;
-  assert.equal(await p, false);
+  assert.equal((await p).started, false);
+  assert.equal(called, false);
   assert.ok(c.sleeps.length <= 1);
 });
 
@@ -185,4 +188,49 @@ test('crawlConfigIdentity treats omitted and default options alike without chang
   assert.deepEqual(crawlConfigIdentity(base), base);
   assert.equal(withDefaults.allowExternalLinks, false);
   assert.deepEqual(crawlConfigIdentity({ ...base, allowExternalLinks: true, concurrency: 5 }), { ...base, allowExternalLinks: true, concurrency: 5 });
+});
+
+test('literal $ and * in a URL match their encoded spelling in a rule', () => {
+  assert.equal(isAllowedByRobotsRules(rules('Disallow: /path/foo-%24'), 'https://x.test/path/foo-$'), false);
+  assert.equal(isAllowedByRobotsRules(rules('Disallow: /path/foo-%24'), 'https://x.test/path/foo-%24'), false);
+  assert.equal(isAllowedByRobotsRules(rules('Disallow: /a%2Ab'), 'https://x.test/a*b'), false);
+  assert.equal(isAllowedByRobotsRules(rules('Disallow: /a%2Ab'), 'https://x.test/axxb'), true); // %2A is not a wildcard
+  // A `$` inside a rule is a literal, only a trailing one anchors.
+  assert.equal(isAllowedByRobotsRules(rules('Disallow: /a$b'), 'https://x.test/a$b/c'), false);
+  assert.equal(isAllowedByRobotsRules(rules('Disallow: /a$'), 'https://x.test/a'), false);
+  assert.equal(isAllowedByRobotsRules(rules('Disallow: /a$'), 'https://x.test/ab'), true);
+  // A `*` in the URL is a literal character, never a wildcard.
+  assert.equal(isAllowedByRobotsRules(rules('Disallow: /ab'), 'https://x.test/a*'), true);
+});
+
+test('wildcard matching edge cases', () => {
+  const m = (rule: string, url: string) => !isAllowedByRobotsRules(rules(`Disallow: ${rule}`), url);
+  assert.equal(m('/*', 'https://x.test/'), true);
+  assert.equal(m('/a*b*c$', 'https://x.test/aXbYc'), true);
+  assert.equal(m('/a*b*c$', 'https://x.test/aXbYcZ'), false);
+  assert.equal(m('/a*bc$', 'https://x.test/abcbc'), true);
+  assert.equal(m('/a*b', 'https://x.test/acccb/x'), true);
+  assert.equal(m('/a**b', 'https://x.test/ab'), true);
+  assert.equal(m('/ab*$', 'https://x.test/abzz'), true);
+  assert.equal(m('/aba*ba$', 'https://x.test/aba'), false); // parts may not overlap
+  assert.equal(m('$', 'https://x.test/'), false);
+});
+
+test('hostile wildcard rules are matched in bounded time', () => {
+  const hostile = Array.from({ length: 100 }, () => `Disallow: /*${'a'.repeat(2048)}b`).join('\n')
+    + '\n' + Array.from({ length: 100 }, () => `Allow: /${'*a'.repeat(1000)}*b$`).join('\n');
+  const r = rules(hostile);
+  const url = `https://x.test/${'a'.repeat(8192)}c`;
+  const t0 = Date.now();
+  for (let i = 0; i < 20; i++) assert.equal(isAllowedByRobotsRules(r, url), true);
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0}ms`);
+});
+
+test('withDeadline settles with the fallback when the promise stalls', async () => {
+  let cancelled = false;
+  const v = await withDeadline(new Promise<string | null>(() => {}), 20, () => { cancelled = true; return null; });
+  assert.equal(v, null);
+  assert.equal(cancelled, true);
+  assert.equal(await withDeadline(Promise.resolve('ok'), 1000, () => 'late'), 'ok');
+  await assert.rejects(withDeadline(Promise.reject(new Error('boom')), 1000, () => 'late'), /boom/);
 });

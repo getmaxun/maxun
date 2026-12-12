@@ -20,10 +20,11 @@ export function insertByDepth<T extends QueuedUrl>(queue: T[], item: T): void {
 
 /**
  * Spaces requests to one host: a request may start only once `delayMs` has
- * passed since the previous request to that host started. The start is
- * recorded when `acquire` returns, which the caller does right before it
- * navigates, so waiters that resume together after a stall still start one
- * delay apart. The first request to a host is not delayed.
+ * passed since the previous request to that host started. `start` (the call
+ * that begins the navigation) runs synchronously at the moment the start is
+ * recorded, so nothing can run between the grant and the request, and waiters
+ * that resume together after a stall still start one delay apart. The first
+ * request to a host is not delayed.
  */
 export class HostThrottle {
   private readonly lastStart = new Map<string, number>();
@@ -34,31 +35,48 @@ export class HostThrottle {
   ) {}
 
   /**
-   * Waits for the host's turn and records the start. Waits in short steps so an
-   * abort ends it early; resolves false when aborted (nothing is recorded then).
+   * Waits for the host's turn, records the start and calls `start`. Waits in
+   * short steps so an abort ends it early. Resolves `{ started: false }` when
+   * aborted (`start` is not called and nothing is recorded), otherwise
+   * `{ started: true, value }` with what `start` returned (not awaited).
    */
-  async acquire(
+  async run<T>(
     host: string,
     delayMs: number | null,
     isAborted: () => boolean,
+    start: () => T,
     onWait?: (ms: number) => void,
-  ): Promise<boolean> {
+  ): Promise<{ started: true; value: T } | { started: false }> {
     const delay = delayMs && Number.isFinite(delayMs) && delayMs > 0 ? delayMs : 0;
     let announced = false;
     while (true) {
-      if (isAborted()) return false;
+      if (isAborted()) return { started: false };
       const now = this.now();
       const last = this.lastStart.get(host);
       const earliest = last === undefined || delay === 0 ? now : last + delay;
       if (now >= earliest) {
         this.lastStart.set(host, now);
-        return true;
+        return { started: true, value: start() };
       }
       if (!announced && onWait) onWait(earliest - now);
       announced = true;
       await this.sleep(Math.min(250, earliest - now));
     }
   }
+}
+
+/**
+ * Settles with `promise`, or with `onTimeout()` after `ms` (then `promise` is
+ * left to settle on its own; its rejection is swallowed).
+ */
+export function withDeadline<T>(promise: Promise<T>, ms: number, onTimeout: () => T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(onTimeout()), ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
 }
 
 /**

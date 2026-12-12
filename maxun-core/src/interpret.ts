@@ -16,7 +16,7 @@ import {
   RobotRules, RobotsPolicy, emptyRobotRules, parseRobotsContent, isAllowedByRobotsRules,
   isAllowedByRobotsPolicy, robotsPolicyCrawlDelay, robotsPolicyFromResponse,
 } from './utils/robots';
-import { HostThrottle, UrlReservations, insertByDepth } from './utils/crawl';
+import { HostThrottle, UrlReservations, insertByDepth, withDeadline } from './utils/crawl';
 import Preprocessor from './preprocessor';
 import log, { Level } from './utils/logger';
 
@@ -1553,7 +1553,11 @@ export default class Interpreter extends EventEmitter {
           // and through the browser (not context.request, which bypasses the context's
           // routes) so the navigation guard applies to it like to any page. A file
           // served with `Content-Disposition: attachment` turns the navigation into a
-          // download; its content is then read from the download.
+          // download; its content is then read from the download. Every step has a
+          // deadline (a body or download that stalls counts as unreachable), and the
+          // whole lookup has one more as a backstop, so a lookup always settles.
+          const ROBOTS_STEP_TIMEOUT_MS = 10000;
+          const ROBOTS_LOOKUP_TIMEOUT_MS = 45000;
           const readRobotsDownload = async (file: Download): Promise<string> => {
             const stream = await file.createReadStream();
             if (!stream) return '';
@@ -1567,8 +1571,13 @@ export default class Interpreter extends EventEmitter {
             }
             return Buffer.concat(chunks).toString('utf8');
           };
-          const fetchRobotsPolicy = async (origin: string, workerPage: Page): Promise<RobotsPolicy> => {
+          const fetchRobotsPolicy = async (
+            origin: string,
+            workerPage: Page,
+            onPage: (robotsPage: Page) => void,
+          ): Promise<RobotsPolicy> => {
             const robotsPage = await workerPage.context().newPage();
+            onPage(robotsPage);
             try {
               // Status of the last main-frame navigation response (after redirects).
               const seen = { status: null as number | null, error: null as any };
@@ -1579,19 +1588,28 @@ export default class Interpreter extends EventEmitter {
                   }
                 } catch { /* detached frame */ }
               });
-              const download = robotsPage.waitForEvent('download', { timeout: 10000 }).catch(() => null);
-              const response = await robotsPage.goto(`${origin}/robots.txt`, { waitUntil: 'domcontentloaded', timeout: 10000 })
+              const download = robotsPage.waitForEvent('download', { timeout: ROBOTS_STEP_TIMEOUT_MS }).catch(() => null);
+              const response = await robotsPage.goto(`${origin}/robots.txt`, { waitUntil: 'domcontentloaded', timeout: ROBOTS_STEP_TIMEOUT_MS })
                 .catch((error) => { seen.error = error; return null; });
               if (response) {
                 const status = response.status();
-                return robotsPolicyFromResponse(status, status >= 200 && status < 300 ? await response.text() : '');
+                if (status < 200 || status >= 300) return robotsPolicyFromResponse(status, '');
+                const body = await withDeadline(response.text().catch(() => null), ROBOTS_STEP_TIMEOUT_MS, () => null);
+                return body === null ? { status: 'unreachable' } : robotsPolicyFromResponse(status, body);
               }
               if (seen.error && /Download is starting/i.test(String(seen.error.message || ''))) {
                 const file = await download;
                 if (file) {
                   try {
                     const status = seen.status ?? 200;
-                    return robotsPolicyFromResponse(status, status >= 200 && status < 300 ? await readRobotsDownload(file) : '');
+                    if (status < 200 || status >= 300) return robotsPolicyFromResponse(status, '');
+                    // The stream is only handed out once the download completes: a server
+                    // that stops sending would otherwise keep this pending forever.
+                    const body = await withDeadline(readRobotsDownload(file).catch(() => null), ROBOTS_STEP_TIMEOUT_MS, () => {
+                      file.cancel().catch(() => {});
+                      return null;
+                    });
+                    return body === null ? { status: 'unreachable' } : robotsPolicyFromResponse(status, body);
                   } finally {
                     file.delete().catch(() => {});
                   }
@@ -1608,7 +1626,15 @@ export default class Interpreter extends EventEmitter {
             if (origin === parsedBase.origin) return Promise.resolve({ status: 'rules', rules: robotRules });
             let pending = robotsByOrigin.get(origin);
             if (!pending) {
-              pending = fetchRobotsPolicy(origin, workerPage).catch((): RobotsPolicy => ({ status: 'unreachable' }));
+              let robotsPage: Page | null = null;
+              pending = withDeadline(
+                fetchRobotsPolicy(origin, workerPage, (p) => { robotsPage = p; }).catch((): RobotsPolicy => ({ status: 'unreachable' })),
+                ROBOTS_LOOKUP_TIMEOUT_MS,
+                (): RobotsPolicy => {
+                  (robotsPage as Page | null)?.close().catch(() => {});
+                  return { status: 'unreachable' };
+                },
+              );
               robotsByOrigin.set(origin, pending);
             }
             return pending;
@@ -1668,29 +1694,35 @@ export default class Interpreter extends EventEmitter {
                 delayMs = robotsPolicyCrawlDelay(policy);
               }
               const host = new URL(url).host;
-              const mayStart = await hostThrottle.acquire(host, delayMs, () => this.isAborted,
+              // goto is called inside the throttle's grant, so the recorded start is the
+              // navigation's actual start.
+              const navigation = await hostThrottle.run(host, delayMs, () => this.isAborted,
+                () => workerPage.goto(url, {
+                  waitUntil: this.getNavigationWaitStrategy(),
+                  timeout: 30000
+                }),
                 (ms) => this.log(`Applying crawl delay for ${host}: ${ms}ms`, Level.LOG));
-              if (!mayStart) return 'skipped';
-
-              await workerPage.goto(url, {
-                waitUntil: this.getNavigationWaitStrategy(),
-                timeout: 30000
-              }).catch((err) => {
+              if (!navigation.started) return 'skipped';
+              await navigation.value.catch((err) => {
                 throw new Error(`Navigation failed: ${err.message}`);
               });
 
-              // A redirect can land on a disallowed path or another origin, whose own
-              // robots.txt applies there. robots.txt files are read in a separate page, so
-              // this page keeps its document; if it still navigates on its own while a
-              // policy is looked up, the new destination is checked as well.
-              if (crawlConfig.respectRobots) {
-                let checkedUrl = url;
-                for (let attempt = 0; workerPage.url() !== checkedUrl; attempt++) {
+              // The document must be allowed where it is when it is captured: a redirect,
+              // or a client-side navigation during the waits below, can land on a
+              // disallowed path or another origin, whose own robots.txt applies there.
+              // robots.txt files are read in a separate page, so this page keeps its
+              // document; it is checked again before and after the capture.
+              // Fragment changes stay in the same document.
+              const documentUrl = () => workerPage.url().replace(/#.*$/, '');
+              let checkedUrl = url.replace(/#.*$/, '');
+              const checkCurrentDocument = async (): Promise<CrawlOutcome | null> => {
+                if (!crawlConfig.respectRobots) return this.isAborted ? 'skipped' : null;
+                for (let attempt = 0; documentUrl() !== checkedUrl; attempt++) {
                   if (attempt >= 5) {
                     this.log(`Skipping ${url}: the page kept navigating (now at ${workerPage.url()})`, Level.LOG);
                     return 'skipped';
                   }
-                  checkedUrl = workerPage.url();
+                  checkedUrl = documentUrl();
                   let finalOrigin: string | null = null;
                   try { finalOrigin = new URL(checkedUrl).origin; } catch { /* unparsable */ }
                   if (!finalOrigin || finalOrigin === 'null') break; // about:blank etc.
@@ -1698,16 +1730,22 @@ export default class Interpreter extends EventEmitter {
                   if (this.isAborted) return 'skipped';
                   if (!isAllowedByRobotsPolicy(finalPolicy, checkedUrl)) {
                     const why = finalPolicy.status === 'unreachable' ? 'unreachable' : 'disallowing';
-                    this.log(`Skipping ${url}: redirected to ${checkedUrl}, ${finalOrigin}/robots.txt is ${why}`, Level.LOG);
+                    this.log(`Skipping ${url}: navigated to ${checkedUrl}, ${finalOrigin}/robots.txt is ${why}`, Level.LOG);
                     return finalPolicy.status === 'unreachable' ? 'skipped' : 'disallowed';
                   }
                 }
-              }
-              if (this.isAborted) return 'skipped';
+                return this.isAborted ? 'skipped' : null;
+              };
+
+              let refused = await checkCurrentDocument();
+              if (refused) return refused;
 
               await this.waitForPageReady(workerPage, currentWorkflow || []);
               await this.dismissOverlays(workerPage);
+              refused = await checkCurrentDocument();
+              if (refused) return refused;
 
+              const capturedUrl = documentUrl();
               const pageResult = await scrapePageContent(workerPage, url);
               pageResult.metadata.depth = depth;
 
@@ -1716,6 +1754,14 @@ export default class Interpreter extends EventEmitter {
                 pageResult,
                 await this.captureScreenshotsForCurrentPage(workerPage, 'crawl', slot + 1),
               );
+              // The page navigated during the capture: the result may mix documents, one
+              // of which was never checked. It is discarded (if the new document is
+              // refused) or the whole capture is not trusted and the page is skipped.
+              if (crawlConfig.respectRobots && documentUrl() !== capturedUrl) {
+                refused = await checkCurrentDocument();
+                this.log(`Skipping ${url}: the page navigated to ${workerPage.url()} during capture`, Level.LOG);
+                return refused || 'skipped';
+              }
               resultSlots[slot] = pageResult;
               // Persist after the screenshot keys are attached, so the delta already
               // includes screenshotVisible/screenshotFullpage for this page.

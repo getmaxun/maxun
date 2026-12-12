@@ -86,31 +86,71 @@ export function normalizeRobotsPath(value: string): string {
 }
 
 /**
- * Whether a normalized rule matches a normalized path. Rules are prefix
- * matches where `*` matches any run of characters and a trailing `$` anchors
- * the end. Matched without RegExp (no escaping pitfalls, no catastrophic
- * backtracking): the classic greedy wildcard scan, O(rule * path) worst case.
+ * The URL side of matching: {@link normalizeRobotsPath}, then the characters
+ * that are operators in rules (`*`, `$`) are percent-encoded, so a rule's
+ * literal `%2A` / `%24` matches them (RFC 9309 §2.2.3) and they never act as
+ * operators.
  */
-export function robotsRuleMatches(rule: string, path: string): boolean {
-  if (!rule) return false;
-  const anchored = rule.endsWith('$');
-  const pat = anchored ? rule.slice(0, -1) : rule;
-  let p = 0, s = 0, star = -1, mark = 0;
-  while (s < path.length) {
-    if (p === pat.length && !anchored) return true;
-    if (p < pat.length && pat[p] !== '*' && pat[p] === path[s]) {
-      p++; s++;
-    } else if (p < pat.length && pat[p] === '*') {
-      star = p++; mark = s;
-    } else if (star !== -1) {
-      p = star + 1; s = ++mark;
-    } else {
-      return false;
-    }
-  }
-  while (p < pat.length && pat[p] === '*') p++;
-  return p === pat.length;
+export function normalizeRobotsUrlPath(value: string): string {
+  return normalizeRobotsPath(value).replace(/\*/g, '%2A').replace(/\$/g, '%24');
 }
+
+/** A rule split at its `*` wildcards, ready for {@link robotsRuleMatches}. */
+export interface CompiledRobotsRule {
+  /** Literal parts between wildcards (normalized; `$` inside a rule is a literal). */
+  segments: string[];
+  /** A trailing `$` anchors the match at the end of the path. */
+  anchored: boolean;
+  /** Length of the normalized rule: its specificity. */
+  length: number;
+}
+
+export function compileRobotsRule(raw: string): CompiledRobotsRule {
+  const normalized = normalizeRobotsPath(raw);
+  const anchored = normalized.endsWith('$');
+  const body = (anchored ? normalized.slice(0, -1) : normalized).replace(/\$/g, '%24');
+  return { segments: body.split('*'), anchored, length: normalized.length };
+}
+
+/**
+ * Whether a compiled rule matches a path normalized with
+ * {@link normalizeRobotsUrlPath}. Rules are prefix matches where `*` matches
+ * any run of characters and a trailing `$` anchors the end. The first literal
+ * part must be a prefix; every later part is taken at its leftmost position
+ * after the previous one (leftmost is always safe for `*`-separated parts), and
+ * an anchored last part must end the path. No backtracking: each part is
+ * searched once, so the cost stays linear in practice however many `*` a
+ * hostile robots.txt uses.
+ */
+export function robotsRuleMatches(rule: CompiledRobotsRule, path: string): boolean {
+  const { segments, anchored } = rule;
+  if (segments.length === 1 && segments[0] === '' && !anchored) return false; // empty rule
+  const first = segments[0];
+  if (!path.startsWith(first)) return false;
+  let pos = first.length;
+  const last = segments.length - 1;
+  if (last === 0) return !anchored || pos === path.length;
+  for (let i = 1; i < last; i++) {
+    const seg = segments[i];
+    if (seg === '') continue;
+    const at = path.indexOf(seg, pos);
+    if (at === -1) return false;
+    pos = at + seg.length;
+  }
+  const tail = segments[last];
+  if (anchored) return path.length - tail.length >= pos && path.endsWith(tail);
+  return tail === '' || path.indexOf(tail, pos) !== -1;
+}
+
+const compiledCache = new WeakMap<RobotRules, { allow: CompiledRobotsRule[]; disallow: CompiledRobotsRule[] }>();
+const compiledRules = (rules: RobotRules) => {
+  let compiled = compiledCache.get(rules);
+  if (!compiled) {
+    compiled = { allow: rules.allowedPaths.map(compileRobotsRule), disallow: rules.disallowedPaths.map(compileRobotsRule) };
+    compiledCache.set(rules, compiled);
+  }
+  return compiled;
+};
 
 /**
  * Whether `url` may be crawled under `rules`. Rules match the path plus query
@@ -122,19 +162,19 @@ export function isAllowedByRobotsRules(rules: RobotRules, url: string): boolean 
   let path: string;
   try {
     const urlObj = new URL(url);
-    path = normalizeRobotsPath(urlObj.pathname + urlObj.search);
+    path = normalizeRobotsUrlPath(urlObj.pathname + urlObj.search);
   } catch {
     return true;
   }
-  const longestMatch = (list: string[]): number => {
+  const longestMatch = (list: CompiledRobotsRule[]): number => {
     let best = -1;
-    for (const raw of list) {
-      const rule = normalizeRobotsPath(raw);
+    for (const rule of list) {
       if (rule.length > best && robotsRuleMatches(rule, path)) best = rule.length;
     }
     return best;
   };
-  return longestMatch(rules.disallowedPaths) <= longestMatch(rules.allowedPaths);
+  const { allow, disallow } = compiledRules(rules);
+  return longestMatch(disallow) <= longestMatch(allow);
 }
 
 /**
