@@ -414,16 +414,15 @@ export const scrapeTimeoutBudget = (options: ScrapeOptions): number => {
 
 /**
  * Pages a crawl / search config can open one after another, each waiting
- * `waitFor`: the crawl `limit`, or the search `limit` unless it only
- * discovers (no result pages). Unparseable limits count as one page.
+ * `waitFor`: the crawl `limit`, or the search `limit` unless the search runs
+ * in discover mode (no result pages). Unparseable limits count as one page.
  */
 const pagesWaitedOn = (config: Record<string, any>, field: string): number => {
   if (field === 'searchConfig') {
-    // The engine opens result pages unless the mode is explicitly discover;
-    // the SDK switches a search with output formats to scrape mode.
-    const scrapes = config.mode !== 'discover'
-      || (Array.isArray(config.outputFormats) && config.outputFormats.length > 0);
-    if (!scrapes) return 0;
+    // As the engine runs it: only an explicit discover mode opens no result
+    // pages. (The SDK applies its outputFormats -> scrape rewrite before
+    // validating, so the mode here is the one that will run.)
+    if (config.mode === 'discover') return 0;
   }
   // As the engine counts: it keeps opening pages while fewer than `limit`
   // succeeded, so a fractional limit such as 10.5 allows 11.

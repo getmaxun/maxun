@@ -1452,15 +1452,20 @@ router.post("/sdk/search", requireAPIKey, async (req: AuthenticatedRequest, res:
             });
         }
 
-        const validatedSearchConfig = validateConfigScrapeOptions(searchConfig, 'searchConfig', { unknownKeys: 'reject' });
-        if (!validatedSearchConfig.ok) return res.status(400).json(validationErrorBody(validatedSearchConfig));
-        searchConfig = validatedSearchConfig.value;
-
         if (searchConfig.mode && !['discover', 'scrape'].includes(searchConfig.mode)) {
             return res.status(400).json({
                 error: "searchConfig.mode must be either 'discover' or 'scrape'"
             });
         }
+
+        // Before validation, so the wait budget sees the mode that will run.
+        if (searchConfig.outputFormats && Array.isArray(searchConfig.outputFormats) && searchConfig.outputFormats.length > 0) {
+            searchConfig.mode = 'scrape';
+        }
+
+        const validatedSearchConfig = validateConfigScrapeOptions(searchConfig, 'searchConfig', { unknownKeys: 'reject' });
+        if (!validatedSearchConfig.ok) return res.status(400).json(validationErrorBody(validatedSearchConfig));
+        searchConfig = validatedSearchConfig.value;
 
         const { validFormats: requestedFormats, invalidFormats, wasProvided } = parseOutputFormats(formats);
         if (invalidFormats.length > 0) {
@@ -1474,10 +1479,6 @@ router.post("/sdk/search", requireAPIKey, async (req: AuthenticatedRequest, res:
             : (requestedFormats.length > 0 ? requestedFormats : [...DEFAULT_OUTPUT_FORMATS]);
 
         searchConfig.provider = 'duckduckgo';
-
-        if (searchConfig.outputFormats && Array.isArray(searchConfig.outputFormats) && searchConfig.outputFormats.length > 0) {
-            searchConfig.mode = 'scrape';
-        }
 
         if (formatsRequireLlm(searchFormats) || formatsRequireLlm(searchConfig.outputFormats)) {
             const llmValidationError = validateRequiredLlmConfig(
