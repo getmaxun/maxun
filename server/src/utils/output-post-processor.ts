@@ -15,7 +15,11 @@ interface ProcessRobotOutputParams {
   categorizedOutput: CategorizedOutput;
   initialBinaryOutput?: Record<string, any>;
   llmConfig?: LLMConfig;
-  /** The robot's page scrape options; `onlyMainContent` steers markdown conversion. */
+  /**
+   * The robot's page scrape options. Each result's own `onlyMainContent` (set
+   * by the engine from the action that scraped it) steers its markdown
+   * conversion; this is the fallback for results that do not carry one.
+   */
   scrapeOptions?: ScrapeOptions;
 }
 
@@ -39,7 +43,11 @@ export async function processRobotOutputFormats(
     llmConfig,
     scrapeOptions,
   } = params;
-  const markdownOptions = { onlyMainContent: scrapeOptions?.onlyMainContent };
+  // Results of several crawl / search actions are combined, each scraped with
+  // its own action's setting; the engine records it on the result.
+  const markdownOptionsFor = (result: any) => ({
+    onlyMainContent: typeof result?.onlyMainContent === 'boolean' ? result.onlyMainContent : scrapeOptions?.onlyMainContent,
+  });
 
   const binaryOutput: Record<string, any> = {
     ...(initialBinaryOutput || {}),
@@ -64,6 +72,8 @@ export async function processRobotOutputFormats(
 
     for (let pageIndex = 0; pageIndex < crawlResults.length; pageIndex++) {
       const pageResult = crawlResults[pageIndex];
+      const markdownOptions = markdownOptionsFor(pageResult);
+      if (pageResult && typeof pageResult === 'object') delete pageResult.onlyMainContent;
       if (!pageResult.error) {
         let markdownConversionSucceeded = false;
         if (effectiveFormats.includes('markdown') && pageResult.html) {
@@ -112,6 +122,8 @@ export async function processRobotOutputFormats(
 
       for (let resultIndex = 0; resultIndex < searchResultGroup.results.length; resultIndex++) {
         const result = searchResultGroup.results[resultIndex];
+        const markdownOptions = markdownOptionsFor(result);
+        if (result && typeof result === 'object') delete result.onlyMainContent;
         if (!result.error) {
           let markdownConversionSucceeded = false;
           if (effectiveFormats.includes('markdown') && result.html) {

@@ -1687,6 +1687,10 @@ export default class Interpreter extends EventEmitter {
               text: pageData.text,
               links: pageData.links,
               wordCount: pageData.wordCount,
+              // The setting this page was scraped with, for the markdown
+              // conversion that runs after the run (results of several crawl
+              // actions are combined). Removed from the output there.
+              onlyMainContent: crawlScrapeOptions.onlyMainContent !== false,
               scrapedAt: new Date().toISOString()
             };
           };
@@ -2321,6 +2325,8 @@ export default class Interpreter extends EventEmitter {
                   text: pageData.text,
                   links: pageData.links,
                   wordCount: pageData.wordCount,
+                  // See crawl: consumed and removed by the markdown conversion.
+                  onlyMainContent: searchScrapeOptions.onlyMainContent !== false,
                   scrapedAt: new Date().toISOString()
                 };
                 scrapedResults.push(scrapedEntry);
