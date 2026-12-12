@@ -3,8 +3,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import fetch from 'node-fetch';
 import dotenv from 'dotenv';
-import { createHash } from 'crypto';
 import { validateScrapeOptions } from './utils/scrapeOptions';
+import { robotNameFor, searchReuseConflict } from './utils/mcpRobotReuse';
 
 dotenv.config();
 
@@ -68,14 +68,16 @@ const errorResult = (prefix: string, error: any): ToolResult => ({
 
 /**
  * Robots created by the one-shot tools (scrape, crawl, search) are named after
- * their target plus a short hash of their configuration. Calling a tool again
- * with the same arguments reuses the robot instead of creating a new one, so
- * repeat calls build up a run history (and change monitoring) on one robot.
+ * their target plus a short hash of their configuration (robotNameFor). Calling
+ * a tool again with the same arguments reuses the robot instead of creating a
+ * new one, so repeat calls build up a run history (and change monitoring) on
+ * one robot. Scrape options are normalized as the server stores them before
+ * hashing, so equivalent calls (e.g. `{}` and no options) share a name.
  */
-const robotNameFor = (label: string, target: string, config: unknown) => {
-  const hash = createHash('sha256').update(JSON.stringify(config)).digest('hex').substring(0, 8);
-  const shortTarget = target.length > 80 ? `${target.substring(0, 77)}...` : target;
-  return `MCP ${label}: ${shortTarget} [${hash}]`;
+const normalizeToolScrapeOptions = (raw: unknown, scope: 'scrape' | 'page') => {
+  const normalized = validateScrapeOptions(raw, { unknownKeys: 'reject', scope, field: 'scrape_options' });
+  if (!normalized.ok) throw new Error(normalized.error);
+  return normalized.value;
 };
 
 const describeTarget = (url: string) => {
@@ -242,8 +244,9 @@ class MaxunMCPWorker {
         robot_name: z.string().optional().describe("Name for the robot that is saved for this scrape. Defaults to one derived from the URL."),
         scrape_options: SCRAPE_OPTIONS.optional().describe("Page options: waits, timeout, include/exclude selectors, headers, cookies, mobile, ad blocking"),
       },
-      async ({ url, formats, smart_queries, robot_name, scrape_options }) => {
+      async ({ url, formats, smart_queries, robot_name, scrape_options: rawScrapeOptions }) => {
         try {
+          const scrape_options = normalizeToolScrapeOptions(rawScrapeOptions, 'scrape');
           const finalFormats = formats && formats.length ? formats : ['markdown'];
           const name = robot_name || robotNameFor('Scrape', describeTarget(url), { url, formats: finalFormats, smart_queries, scrape_options });
           const created = await this.post('/api/sdk/robots', {
@@ -287,6 +290,7 @@ class MaxunMCPWorker {
       },
       async (args) => {
         try {
+          const scrapeOptions = normalizeToolScrapeOptions(args.scrape_options, 'page');
           const crawlConfig = {
             ...CRAWL_DEFAULTS,
             ...(args.mode ? { mode: args.mode } : {}),
@@ -297,7 +301,7 @@ class MaxunMCPWorker {
             ...(args.use_sitemap !== undefined ? { useSitemap: args.use_sitemap } : {}),
             ...(args.follow_links !== undefined ? { followLinks: args.follow_links } : {}),
             ...(args.respect_robots !== undefined ? { respectRobots: args.respect_robots } : {}),
-            ...(args.scrape_options ? { scrapeOptions: args.scrape_options } : {}),
+            ...(scrapeOptions ? { scrapeOptions } : {}),
           };
           const formats = args.formats && args.formats.length ? args.formats : ['markdown'];
           const name = args.robot_name || robotNameFor('Crawl', describeTarget(args.url), { url: args.url, crawlConfig, formats });
@@ -331,9 +335,7 @@ class MaxunMCPWorker {
       async ({ query, limit, mode, time_range, formats, robot_name, scrape_options: rawScrapeOptions }) => {
         try {
           // Normalize as the server does when storing, so equivalent options match a stored robot.
-          const normalized = validateScrapeOptions(rawScrapeOptions, { unknownKeys: 'reject', scope: 'page', field: 'scrape_options' });
-          if (!normalized.ok) throw new Error(normalized.error);
-          const scrape_options = normalized.value;
+          const scrape_options = normalizeToolScrapeOptions(rawScrapeOptions, 'page');
           const searchConfig = {
             query,
             mode: mode || 'discover',
@@ -347,21 +349,16 @@ class MaxunMCPWorker {
           // Search robots are not de-duplicated by the server, so reuse by name here.
           let robotId = await this.findRobotIdByName(name);
           if (robotId) {
-            // Execution uses the stored config, so refuse to reuse a robot whose
-            // page options differ from the ones asked for here.
+            // Execution uses the stored config, so refuse to reuse a robot that
+            // would not run the search asked for here.
             const existing = await this.makeApiRequest(`/api/sdk/robots/${robotId}`);
             const storedAction = (existing?.data?.recording?.workflow || [])
               .flatMap((pair: any) => pair?.what || [])
               .find((action: any) => action?.action === 'search');
-            // Sorted keys; empty lists / objects dropped, as the server drops them when storing.
-            const isEmpty = (v: any) => v === undefined || (Array.isArray(v) ? v.length === 0 : v && typeof v === 'object' && Object.keys(v).length === 0);
-            const sortDeep = (v: any): any => Array.isArray(v) ? v.map(sortDeep)
-              : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter(k => !isEmpty(v[k])).map(k => [k, sortDeep(v[k])])) : v;
-            const norm = (v: any) => (v == null || isEmpty(v) ? null : sortDeep(v));
-            const same = (a: any, b: any) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
-            if (!same(storedAction?.args?.[0]?.scrapeOptions, (searchConfig as any).scrapeOptions)) {
+            const conflict = searchReuseConflict(storedAction?.args?.[0], searchConfig);
+            if (conflict) {
               return errorResult('Error searching the web', new Error(
-                `A search robot named "${name}" already exists with different scrape options. Use a different robot_name.`));
+                `A search robot named "${name}" already exists, but ${conflict}. Use a different robot_name.`));
             }
           }
           if (!robotId) {
