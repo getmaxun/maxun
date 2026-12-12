@@ -1479,8 +1479,9 @@ router.put('/schedule/:id/', requireSignIn, async (req: AuthenticatedRequest, re
 
     // Validate inputs and build the cron expression (shared with the API route)
     let cronExpression: string;
+    let normalizedRunEvery: number;
     try {
-      ({ cronExpression } = buildCronExpression({
+      ({ cronExpression, runEvery: normalizedRunEvery } = buildCronExpression({
         runEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth,
       }));
     } catch (validationError) {
@@ -1506,7 +1507,7 @@ router.put('/schedule/:id/', requireSignIn, async (req: AuthenticatedRequest, re
 
     await robot.update({
       schedule: {
-        runEvery,
+        runEvery: normalizedRunEvery,
         runEveryUnit,
         startFrom,
         dayOfMonth,

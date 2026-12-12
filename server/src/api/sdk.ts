@@ -812,6 +812,7 @@ router.post("/sdk/robots/:id/execute", requireAPIKey, async (req: AuthenticatedR
 
         let markdown: string | undefined = undefined;
         let html: string | undefined = undefined;
+        let rawHtml: string | undefined = undefined;
         let summary: string | undefined = undefined;
 
         if (run.serializableOutput?.markdown && Array.isArray(run.serializableOutput.markdown)) {
@@ -825,6 +826,12 @@ router.post("/sdk/robots/:id/execute", requireAPIKey, async (req: AuthenticatedR
         }
         if (!html && scrapeOutput?.html && Array.isArray(scrapeOutput.html)) {
             html = scrapeOutput.html[0]?.content || undefined;
+        }
+        if (run.serializableOutput?.rawHtml && Array.isArray(run.serializableOutput.rawHtml)) {
+            rawHtml = run.serializableOutput.rawHtml[0]?.content || undefined;
+        }
+        if (!rawHtml && scrapeOutput?.rawHtml && Array.isArray(scrapeOutput.rawHtml)) {
+            rawHtml = scrapeOutput.rawHtml[0]?.content || undefined;
         }
         if (run.serializableOutput?.summary && Array.isArray(run.serializableOutput.summary)) {
             summary = run.serializableOutput.summary[0]?.content || undefined;
@@ -852,6 +859,7 @@ router.post("/sdk/robots/:id/execute", requireAPIKey, async (req: AuthenticatedR
                     text: text,
                     markdown: markdown,
                     html: html,
+                    ...(rawHtml ? { rawHtml } : {}),
                     summary: summary,
                     promptResult: promptResult
                 },

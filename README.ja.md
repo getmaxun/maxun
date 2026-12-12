@@ -52,17 +52,6 @@
 
 <tr>
 <td width="20%" align="center" valign="middle">
-<a href="https://www.swiftproxy.net/?ref=maxun">
-  <img src="https://github.com/user-attachments/assets/a1d2309b-d3bd-45e6-8760-ce1f8dcd18b9" alt="Swiftproxy" width="240" height="130">
-</a>
-</td>
-<td width="80%" valign="middle">
-<a href="https://www.swiftproxy.net/?ref=maxun"><strong>Swiftproxy</strong></a> は、世界 220 以上のロケーションにまたがる 9,000 万以上の住宅用 IP を提供し、Maxun ユーザーがウェブサイトのスクレイピング、地域制限のあるコンテンツへのアクセス、さまざまな地域のウェブデータの収集を行えるよう支援します。ローテーション型と静的な住宅用プロキシ、HTTP(S)、SOCKS5 に対応しています。<strong>無料でテストできます。</strong><strong>割引：</strong><code>PROXY90</code> - 10% オフ。
-</td>
-</tr>
-
-<tr>
-<td width="20%" align="center" valign="middle">
 <a href="https://proxy-seller.com/?partner=224ED2B5F5D24719">
   <img src="https://github.com/user-attachments/assets/ac862778-464d-49ae-af7e-69712d9b74a4" alt="Proxy-Seller" width="300" height="150">
 </a>

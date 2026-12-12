@@ -14,7 +14,7 @@ const log = (message: string) => {
   }
 };
 
-const OUTPUT_FORMATS = ['markdown', 'html', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage'] as const;
+const OUTPUT_FORMATS = ['markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage'] as const;
 type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
 /**
@@ -123,6 +123,7 @@ const formatRun = (run: any): ToolResult => {
     ['Markdown', data.markdown],
     ['Text', data.text],
     ['HTML', data.html],
+    ['Raw HTML', data.rawHtml],
   ];
   for (const [title, value] of sections) {
     if (typeof value === 'string' && value.trim()) {

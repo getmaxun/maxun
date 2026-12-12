@@ -40,17 +40,6 @@
 
 <tr>
 <td width="20%" align="center" valign="middle">
-<a href="https://www.swiftproxy.net/?ref=maxun">
-  <img src="https://github.com/user-attachments/assets/a1d2309b-d3bd-45e6-8760-ce1f8dcd18b9" alt="Swiftproxy" width="240" height="130">
-</a>
-</td>
-<td width="80%" valign="middle">
-<a href="https://www.swiftproxy.net/?ref=maxun"><strong>Swiftproxy</strong></a> 在全球 220 多个地区提供超过 9000 万个住宅 IP，帮助 Maxun 用户抓取网站、访问地理位置限制内容，以及从不同地区收集网页数据。支持轮换和静态住宅代理、HTTP(S) 及 SOCKS5 协议。<strong>提供免费测试。优惠码：</strong><code>PROXY90</code> - 可享 9 折优惠。
-</td>
-</tr>
-
-<tr>
-<td width="20%" align="center" valign="middle">
 <a href="https://proxy-seller.com/?partner=224ED2B5F5D24719">
   <img src="https://github.com/user-attachments/assets/ac862778-464d-49ae-af7e-69712d9b74a4" alt="Proxy-Seller" width="300" height="150">
 </a>

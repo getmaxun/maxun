@@ -19,11 +19,11 @@ import { addAirtableUpdateTask, processAirtableUpdates } from './workflow-manage
 import { io as serverIo } from './server';
 import { sendWebhook } from './routes/webhook';
 import { BinaryOutputService } from './storage/mino';
-import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToScreenshot, convertPageToText } from './markdownify/scrape';
+import { convertPageToMarkdown, convertPageToHTML, convertPageToLinks, convertPageToRawHtml, convertPageToScreenshot, convertPageToText } from './markdownify/scrape';
 import { executeBrowserAgent } from './sdk/browserAgent';
 import { processRobotOutputFormats } from './utils/output-post-processor';
 import { getRobotScrapeOptions, scrapeTimeoutBudget } from './utils/scrapeOptions';
-import { getInterpretationFailureReason, hasExpectedRobotOutput, flushReloadAndCheckPartialOutput } from './utils/output-validation';
+import { getInterpretationFailureReason, hasExpectedRobotOutput, flushReloadAndCheckPartialOutput, hasRequestedScrapeOutput, noScrapeOutputError } from './utils/output-validation';
 import { handleRunRecording } from './workflow-management/scheduler';
 import { compareExtractRunWithPrevious, compareRunOutputsWithPrevious } from './utils/run-comparison';
 import dotenv from 'dotenv';
@@ -242,7 +242,8 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       if (recording.recording_meta.type === 'scrape') {
         logger.log('info', `Executing scrape robot for run ${data.runId}`);
 
-        const rawFormats = run.interpreterSettings?.formats || recording.recording_meta.formats;
+        const overrideFormats = run.interpreterSettings?.formats;
+        const rawFormats = Array.isArray(overrideFormats) && overrideFormats.length > 0 ? overrideFormats : recording.recording_meta.formats;
         const formats = rawFormats && rawFormats.length > 0 ? rawFormats : ['markdown'];
 
         await run.update({ status: 'running', log: `Converting page to ${formats.join(', ')}` });
@@ -310,6 +311,20 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
             serializableOutput.html = [{ content: html }];
           }
 
+          if (formats.includes('rawHtml')) {
+            try {
+              const rawHtml = await Promise.race([
+                convertPageToRawHtml(url, currentPage, scrapeOptions),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Raw HTML capture timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT)),
+              ]);
+              if (rawHtml && rawHtml.trim().length > 0) {
+                serializableOutput.rawHtml = [{ content: rawHtml }];
+              }
+            } catch (error: any) {
+              logger.log('warn', `Raw HTML capture failed for run ${data.runId}: ${error.message}`);
+            }
+          }
+
           if (formats.includes('links')) {
             try {
               const links = await Promise.race([convertPageToLinks(url, currentPage, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
@@ -335,6 +350,11 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
               logger.log('warn', `Smart query failed for run ${data.runId}: ${agentError.message}`);
               serializableOutput.promptResult = [{ content: `Smart query failed: ${agentError.message}`, steps: [] }];
             }
+          }
+
+          // Every requested capture failed: report the run as failed, not as an empty success.
+          if (!hasRequestedScrapeOutput(formats, serializableOutput, binaryOutput)) {
+            throw noScrapeOutputError(formats);
           }
 
           const finishedAt = new Date().toLocaleString();
@@ -444,11 +464,18 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       browser.interpreter.setRunId(data.runId);
 
       const INTERPRETATION_TIMEOUT = 600000;
+      // Fall back to the robot's saved formats when the run carries no override, so
+      // format-gated capture (rawHtml, screenshots) and output validation agree.
+      const overrideFormats = (plainRun.interpreterSettings as any)?.formats;
+      const effectiveFormats: string[] | undefined = Array.isArray(overrideFormats) && overrideFormats.length > 0
+        ? overrideFormats
+        : (recording.recording_meta as any).formats;
+      const resolvedInterpreterSettings = { ...plainRun.interpreterSettings, formats: effectiveFormats };
       const interpretationPromise = browser.interpreter.InterpretRecording(
         AddGeneratedFlags(recording.recording),
         currentPage,
         (newPage: Page) => currentPage = newPage,
-        plainRun.interpreterSettings,
+        resolvedInterpreterSettings,
       );
 
       const interpretationInfo = await Promise.race([
@@ -476,7 +503,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       let binaryOutput: Record<string, any> = { ...(interpretationInfo.binaryOutput || {}) };
 
       const robotType = recording.recording_meta.type;
-      const outputFormats = (recording.recording_meta as any).formats as string[] | undefined;
+      const outputFormats = effectiveFormats;
       if (robotType === 'crawl' || robotType === 'search') {
         const processedOutput = await processRobotOutputFormats({
           robotType,

@@ -326,6 +326,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
   const [tab, setTab] = React.useState<string>('output');
   const [markdownContent, setMarkdownContent] = useState<string>('');
   const [htmlContent, setHtmlContent] = useState<string>('');
+  const [rawHtmlContent, setRawHtmlContent] = useState<string>('');
   const [textContent, setTextContent] = useState<string>('');
   const [linksContent, setLinksContent] = useState<string[]>([]);
   const [summaryContent, setSummaryContent] = useState<string>('');
@@ -419,6 +420,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
   useEffect(() => {
     setMarkdownContent('');
     setHtmlContent('');
+    setRawHtmlContent('');
     setSmartQueryResult('');
     setTextContent('');
     setLinksContent([]);
@@ -435,6 +437,10 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
       if (output?.html && Array.isArray(output.html)) {
         const htmlData = output.html[0];
         if (htmlData?.content) setHtmlContent(htmlData.content);
+      }
+      if (output?.rawHtml && Array.isArray(output.rawHtml)) {
+        const rawHtmlData = output.rawHtml[0];
+        if (rawHtmlData?.content) setRawHtmlContent(rawHtmlData.content);
       }
 
       const textOutput = output?.textContent || output?.text;
@@ -524,7 +530,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
 
     if (!row.serializableOutput) return;
 
-    const modernKeys = ['scrapeSchema', 'scrapeList', 'crawl', 'search', 'markdown', 'html', 'textContent', 'text', 'scrapeDoc', 'links', 'summary', 'promptResult'];
+    const modernKeys = ['scrapeSchema', 'scrapeList', 'crawl', 'search', 'markdown', 'html', 'rawHtml', 'textContent', 'text', 'scrapeDoc', 'links', 'summary', 'promptResult'];
     const hasModernData = modernKeys.some(key => row.serializableOutput[key]);
 
     const hasLegacySchema = row.serializableOutput.scrapeSchema && Array.isArray(row.serializableOutput.scrapeSchema);
@@ -1028,6 +1034,11 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
         pageFolder.file('content.html', htmlContent);
       }
 
+      if (item.rawHtml) {
+        const rawHtmlContent = typeof item.rawHtml === 'object' ? JSON.stringify(item.rawHtml, null, 2) : String(item.rawHtml);
+        pageFolder.file('content.raw.html', rawHtmlContent);
+      }
+
       if (item.markdown) {
         const mdContent = typeof item.markdown === 'object' ? JSON.stringify(item.markdown, null, 2) : String(item.markdown);
         pageFolder.file('content.md', mdContent);
@@ -1427,6 +1438,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
   const hasScreenshots = row.binaryOutput && Object.keys(row.binaryOutput).length > 0;
   const hasMarkdown = markdownContent && markdownContent.length > 0;
   const hasHTML = htmlContent && htmlContent.length > 0;
+  const hasRawHTML = rawHtmlContent && rawHtmlContent.length > 0;
   const hasTextFormat = textContent && textContent.length > 0;
   const hasLinks = linksContent && linksContent.length > 0;
   const hasSummary = summaryContent && summaryContent.length > 0;
@@ -1435,7 +1447,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
   const hasCrawlPageScreenshots = crawlData.some(group => Array.isArray(group) && group.some((item: any) => item?.screenshotVisible || item?.screenshotFullpage));
   const hasSearchResultScreenshots = searchData.some((item: any) => item?.screenshotVisible || item?.screenshotFullpage);
   const showCapturedScreenshotSection = hasScreenshots && !hasCrawlPageScreenshots && !hasSearchResultScreenshots;
-  const isExtractRobot = schemaData.length > 0 || listData.length > 0 || legacyData.length > 0 || (!hasMarkdown && !hasHTML && !hasTextFormat && !hasLinks && !hasSummary && crawlData.length === 0 && searchData.length === 0);
+  const isExtractRobot = schemaData.length > 0 || listData.length > 0 || legacyData.length > 0 || (!hasMarkdown && !hasHTML && !hasRawHTML && !hasTextFormat && !hasLinks && !hasSummary && crawlData.length === 0 && searchData.length === 0);
 
   return (
     <Box sx={{ width: '100%' }}>
@@ -1470,7 +1482,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
                   </Button>
                 )}
             </>
-          ) : (!hasData && !hasScreenshots && !hasMarkdown && !hasHTML && !hasTextFormat && !hasLinks && !hasPromptResult && !hasSummary ? (
+          ) : (!hasData && !hasScreenshots && !hasMarkdown && !hasHTML && !hasRawHTML && !hasTextFormat && !hasLinks && !hasPromptResult && !hasSummary ? (
             <Box sx={{ p: 2 }}>
               <Typography paragraph>
                 {t('run_content.no_data_found', 'No data found. Need help?')}{" "}
@@ -1536,6 +1548,31 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
                         </Typography>
                       </Paper>
                       <CopyButton content={htmlContent} darkMode={darkMode} />
+                    </Box>
+                  </AccordionDetails>
+                </Accordion>
+              )}
+
+              {hasRawHTML && (
+                <Accordion defaultExpanded sx={{ width: '100%', m: 0, boxSizing: 'border-box' }}>
+                  <AccordionSummary expandIcon={<ExpandMore />}>
+                    <AccordionHeader
+                      icon={<Code sx={{ mr: 1 }} />}
+                      title="Raw HTML"
+                      actions={[{
+                        label: 'Download Raw HTML',
+                        onClick: () => downloadHTML(rawHtmlContent, `${row.name || 'content'}.raw.html`),
+                      }]}
+                    />
+                  </AccordionSummary>
+                  <AccordionDetails>
+                    <Box sx={{ position: 'relative' }}>
+                      <Paper sx={{ p: 2, maxHeight: '500px', overflow: 'auto', backgroundColor: darkMode ? '#1e1e1e' : '#f5f5f5' }}>
+                        <Typography component="pre" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'monospace', fontSize: '14px', lineHeight: 1.6, m: 0, color: 'inherit' }}>
+                          {rawHtmlContent}
+                        </Typography>
+                      </Paper>
+                      <CopyButton content={rawHtmlContent} darkMode={darkMode} />
                     </Box>
                   </AccordionDetails>
                 </Accordion>
@@ -2097,6 +2134,55 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
                           </Accordion>
                         )}
 
+                        {crawlData[0][currentCrawlIndex].rawHtml && (
+                          <Accordion defaultExpanded sx={{ mb: 2 }}>
+                            <AccordionSummary expandIcon={<ExpandMore />}>
+                              <AccordionHeader
+                                icon={<Code sx={{ mr: 1 }} />}
+                                title="Raw HTML"
+                                actions={[{
+                                  label: 'Download Raw HTML',
+                                  onClick: () => {
+                                    const pageUrl = crawlData[0][currentCrawlIndex]?.metadata?.url || crawlData[0][currentCrawlIndex]?.url || '';
+                                    const baseFilename = pageUrl ? pageUrl.replace(/^https?:\/\//, '').replace(/\//g, '_').replace(/[^a-zA-Z0-9_.-]/g, '_') : `page_${currentCrawlIndex + 1}`;
+                                    const content = typeof crawlData[0][currentCrawlIndex].rawHtml === 'object' ? JSON.stringify(crawlData[0][currentCrawlIndex].rawHtml, null, 2) : crawlData[0][currentCrawlIndex].rawHtml;
+                                    downloadHTML(content, `${baseFilename}.raw.html`);
+                                  },
+                                }]}
+                              />
+                            </AccordionSummary>
+                            <AccordionDetails>
+                              <Box sx={{ position: 'relative' }}>
+                                <Paper
+                                  sx={{
+                                    p: 2,
+                                    maxHeight: '500px',
+                                    overflow: 'auto',
+                                    backgroundColor: darkMode ? '#1e1e1e' : '#f5f5f5'
+                                  }}
+                                >
+                                  <Typography
+                                    component="pre"
+                                    sx={{
+                                      whiteSpace: 'pre-wrap',
+                                      wordBreak: 'break-word',
+                                      fontFamily: 'monospace',
+                                      fontSize: '14px',
+                                      lineHeight: 1.6,
+                                      m: 0
+                                    }}
+                                  >
+                                    {typeof crawlData[0][currentCrawlIndex].rawHtml === 'object'
+                                      ? JSON.stringify(crawlData[0][currentCrawlIndex].rawHtml, null, 2)
+                                      : crawlData[0][currentCrawlIndex].rawHtml}
+                                  </Typography>
+                                </Paper>
+                                <CopyButton content={typeof crawlData[0][currentCrawlIndex].rawHtml === 'object' ? JSON.stringify(crawlData[0][currentCrawlIndex].rawHtml, null, 2) : crawlData[0][currentCrawlIndex].rawHtml} darkMode={darkMode} />
+                              </Box>
+                            </AccordionDetails>
+                          </Accordion>
+                        )}
+
                         {crawlData[0][currentCrawlIndex].markdown && (
                           <Accordion sx={{ mb: 2 }}>
                             <AccordionSummary expandIcon={<ExpandMore />}>
@@ -2470,6 +2556,56 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
                                       </Typography>
                                     </Paper>
                                     <CopyButton content={typeof searchData[currentSearchIndex].html === 'object' ? JSON.stringify(searchData[currentSearchIndex].html, null, 2) : searchData[currentSearchIndex].html} darkMode={darkMode} />
+                                  </Box>
+                                </AccordionDetails>
+                              </Accordion>
+                            )}
+
+                            {searchData[currentSearchIndex].rawHtml && (
+                              <Accordion defaultExpanded sx={{ mb: 2 }}>
+                                <AccordionSummary expandIcon={<ExpandMore />}>
+                                  <AccordionHeader
+                                    icon={<Code sx={{ mr: 1 }} />}
+                                    title="Raw HTML"
+                                    actions={[{
+                                      label: 'Download Raw HTML',
+                                      onClick: () => {
+                                        const res = searchData[currentSearchIndex];
+                                        const pageUrl = res.metadata?.url || res.url || '';
+                                        const baseFilename = pageUrl ? pageUrl.replace(/^https?:\/\//, '').replace(/\//g, '_').replace(/[^a-zA-Z0-9_.-]/g, '_') : `search_result_${currentSearchIndex + 1}`;
+                                        const content = typeof res.rawHtml === 'object' ? JSON.stringify(res.rawHtml, null, 2) : res.rawHtml;
+                                        downloadHTML(content, `${baseFilename}.raw.html`);
+                                      },
+                                    }]}
+                                  />
+                                </AccordionSummary>
+                                <AccordionDetails>
+                                  <Box sx={{ position: 'relative' }}>
+                                    <Paper
+                                      sx={{
+                                        p: 2,
+                                        maxHeight: '500px',
+                                        overflow: 'auto',
+                                        backgroundColor: darkMode ? '#1e1e1e' : '#f5f5f5'
+                                      }}
+                                    >
+                                      <Typography
+                                        component="pre"
+                                        sx={{
+                                          whiteSpace: 'pre-wrap',
+                                          wordBreak: 'break-word',
+                                          fontFamily: 'monospace',
+                                          fontSize: '14px',
+                                          lineHeight: 1.6,
+                                          m: 0
+                                        }}
+                                      >
+                                        {typeof searchData[currentSearchIndex].rawHtml === 'object'
+                                          ? JSON.stringify(searchData[currentSearchIndex].rawHtml, null, 2)
+                                          : searchData[currentSearchIndex].rawHtml}
+                                      </Typography>
+                                    </Paper>
+                                    <CopyButton content={typeof searchData[currentSearchIndex].rawHtml === 'object' ? JSON.stringify(searchData[currentSearchIndex].rawHtml, null, 2) : searchData[currentSearchIndex].rawHtml} darkMode={darkMode} />
                                   </Box>
                                 </AccordionDetails>
                               </Accordion>
