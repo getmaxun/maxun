@@ -1,6 +1,6 @@
 {
   "name": "maxun-backend",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "dependencies": {
     "@anthropic-ai/sdk": "0.137.0",
     "@cliqz/adblocker-playwright": "1.34.0",
@@ -37,7 +37,7 @@
     "jsonwebtoken": "9.0.2",
     "lodash": "4.17.21",
     "mammoth": "^1.11.0",
-    "maxun-core": "^0.0.39",
+    "maxun-core": "^0.0.40",
     "minio": "8.0.5",
     "moment-timezone": "0.6.0",
     "multer": "2.1.1",
@@ -53,7 +53,7 @@
     "playwright-core": "1.65.1",
     "posthog-node": "4.18.0",
     "rrweb": "2.0.0-alpha.4",
-    "sequelize": "6.37.7",
+    "sequelize": "6.37.8",
     "sequelize-typescript": "2.1.6",
     "sharp": "^0.35.4",
     "socket.io": "4.8.1",
@@ -67,7 +67,7 @@
     "winston": "3.17.0",
     "cross-env": "10.0.0",
     "sequelize-cli": "6.6.3",
-    "@modelcontextprotocol/sdk": "1.17.5",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "3.25.76"
   },

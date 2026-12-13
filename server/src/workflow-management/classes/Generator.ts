@@ -1028,7 +1028,7 @@ export class WorkflowGenerator {
   }
 
   /**
-   * Creates a recording metadata and stores the curren workflow
+   * Creates a recording metadata and stores the current workflow
    * with the metadata to the file system.
    * @param fileName The name of the file.
    * @returns {Promise<void>}

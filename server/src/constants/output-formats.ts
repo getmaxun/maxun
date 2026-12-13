@@ -1,6 +1,7 @@
 export const OUTPUT_FORMAT_OPTIONS = [
   'markdown',
   'html',
+  'rawHtml',
   'text',
   'links',
   'summary',
@@ -13,6 +14,7 @@ export type OutputFormats = (typeof OUTPUT_FORMAT_OPTIONS)[number];
 export const SCRAPE_OUTPUT_FORMAT_OPTIONS: OutputFormats[] = [
   'markdown',
   'html',
+  'rawHtml',
   'text',
   'links',
   'summary',
@@ -23,6 +25,7 @@ export const SCRAPE_OUTPUT_FORMAT_OPTIONS: OutputFormats[] = [
 export const SEARCH_SCRAPE_OUTPUT_FORMAT_OPTIONS: OutputFormats[] = [
   'markdown',
   'html',
+  'rawHtml',
   'text',
   'links',
   'summary',

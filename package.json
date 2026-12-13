@@ -1,6 +1,6 @@
 {
   "name": "maxun",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "Maxun",
   "license": "AGPL-3.0-or-later",
   "overrides": {
@@ -63,7 +63,7 @@
     "loglevel": "^1.8.0",
     "loglevel-plugin-remote": "^0.6.8",
     "mammoth": "^1.11.0",
-    "maxun-core": "^0.0.39",
+    "maxun-core": "^0.0.40",
     "minio": "^8.0.1",
     "moment-timezone": "^0.6.0",
     "multer": "^2.1.1",
@@ -81,7 +81,7 @@
     "react-i18next": "^15.1.3",
     "react-router-dom": "^6.26.1",
     "rrweb": "^2.0.0-alpha.4",
-    "sequelize": "^6.37.3",
+    "sequelize": "^6.37.8",
     "sequelize-typescript": "^2.1.6",
     "sharp": "^0.35.4",
     "socket.io": "^4.4.1",
@@ -123,7 +123,7 @@
     ]
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/connect-pg-simple": "^7.0.3",
     "@types/cookie-parser": "^1.4.7",
     "@types/diff": "^8.0.0",

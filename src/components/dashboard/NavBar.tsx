@@ -378,6 +378,14 @@ export const NavBar: React.FC<NavBarProps> = ({
                       </MenuItem>
                       <MenuItem
                         onClick={() => {
+                          changeLanguage("ar");
+                          handleMenuClose();
+                        }}
+                      >
+                        العربية
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() => {
                           window.open('https://docs.maxun.dev/development/i18n', '_blank');
                           handleMenuClose();
                         }}
@@ -503,6 +511,14 @@ export const NavBar: React.FC<NavBarProps> = ({
                   }}
                 >
                   Azərbaycan dili
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    changeLanguage("ar");
+                    handleMenuClose();
+                  }}
+                >
+                  العربية
                 </MenuItem>
                 <MenuItem
                   onClick={() => {

@@ -15,12 +15,14 @@ import { WorkflowFile } from "maxun-core";
 import { addGoogleSheetUpdateTask, processGoogleSheetUpdates } from "../workflow-management/integrations/gsheet";
 import { addAirtableUpdateTask, processAirtableUpdates } from "../workflow-management/integrations/airtable";
 import { sendWebhook } from "../routes/webhook";
-import { convertPageToHTML, convertPageToLinks, convertPageToMarkdown, convertPageToScreenshot, convertPageToText } from '../markdownify/scrape';
+import { convertPageToHTML, convertPageToLinks, convertPageToMarkdown, convertPageToRawHtml, convertPageToScreenshot, convertPageToText } from '../markdownify/scrape';
 import { safeDecrypt } from '../utils/auth';
+import { hasRequestedScrapeOutput, noScrapeOutputError } from '../utils/output-validation';
 import { mintInternalSocketToken } from '../socket-connection/socketAuth';
 import { executeBrowserAgent } from '../sdk/browserAgent';
 import { OutputFormats } from '../constants/output-formats';
 import { processRobotOutputFormats } from '../utils/output-post-processor';
+import { getRobotScrapeOptions, scrapeTimeoutBudget } from '../utils/scrapeOptions';
 import { addJob } from '../storage/graphileWorker';
 import { QUEUE_NAMES } from '../task-runner';
 import { computeNextRun, buildCronExpression, ScheduleValidationError } from '../utils/schedule';
@@ -386,6 +388,7 @@ function formatRunResponse(run: any) {
             searchData: {},
             markdown: '',
             html: '',
+            rawHtml: undefined as string | undefined,
             links: [] as string[],
             summary: null as string | null,
             promptResult: null as any
@@ -417,6 +420,10 @@ function formatRunResponse(run: any) {
 
     if (output.html && Array.isArray(output.html)) {
         formattedRun.data.html = output.html[0]?.content || '';
+    }
+
+    if (output.rawHtml && Array.isArray(output.rawHtml)) {
+        formattedRun.data.rawHtml = output.rawHtml[0]?.content || undefined;
     }
 
     if (output.summary && Array.isArray(output.summary) && output.summary.length > 0) {
@@ -779,8 +786,8 @@ async function executeRun(id: string, userId: string) {
             let formats = rawFormats && rawFormats.length > 0 ? rawFormats : ['markdown'];
 
             if (requestedFormats && Array.isArray(requestedFormats) && requestedFormats.length > 0) {
-                formats = requestedFormats.filter((f): f is 'text' | 'markdown' | 'html' | 'links' | 'screenshot-visible' | 'screenshot-fullpage' | 'summary' =>
-                    ['text', 'markdown', 'html', 'links', 'screenshot-visible', 'screenshot-fullpage', 'summary'].includes(f)
+                formats = requestedFormats.filter((f): f is 'text' | 'markdown' | 'html' | 'rawHtml' | 'links' | 'screenshot-visible' | 'screenshot-fullpage' | 'summary' =>
+                    ['text', 'markdown', 'html', 'rawHtml', 'links', 'screenshot-visible', 'screenshot-fullpage', 'summary'].includes(f)
                 );
             }
 
@@ -801,11 +808,14 @@ async function executeRun(id: string, userId: string) {
                 const serializableOutput: any = {};
                 const binaryOutput: any = {};
 
-                const SCRAPE_TIMEOUT = 120000;
+                const scrapeOptions = getRobotScrapeOptions(recording);
+
+                // Leave room for a longer navigation timeout and the extra wait.
+                const SCRAPE_TIMEOUT = scrapeTimeoutBudget(scrapeOptions);
 
                 if (formats.includes("screenshot-visible")) {
                     try {
-                        const screenshotPromise = convertPageToScreenshot(url, currentPage, false);
+                        const screenshotPromise = convertPageToScreenshot(url, currentPage, false, scrapeOptions);
                         const timeoutPromise = new Promise<never>((_, reject) => {
                             setTimeout(() => reject(new Error(`Screenshot conversion timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT);
                         });
@@ -824,7 +834,7 @@ async function executeRun(id: string, userId: string) {
 
                 if (formats.includes("screenshot-fullpage")) {
                     try {
-                        const screenshotPromise = convertPageToScreenshot(url, currentPage, true);
+                        const screenshotPromise = convertPageToScreenshot(url, currentPage, true, scrapeOptions);
                         const timeoutPromise = new Promise<never>((_, reject) => {
                             setTimeout(() => reject(new Error(`Screenshot conversion timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT);
                         });
@@ -843,7 +853,7 @@ async function executeRun(id: string, userId: string) {
               
                 if (formats.includes('text')) {
                     try {
-                        const textPromise = convertPageToText(url, currentPage);
+                        const textPromise = convertPageToText(url, currentPage, scrapeOptions);
                         const timeoutPromise = new Promise<never>((_, reject) => {
                             setTimeout(() => reject(new Error(`Text conversion timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT);
                         });
@@ -858,7 +868,7 @@ async function executeRun(id: string, userId: string) {
 
                 if (formats.includes('markdown') || formats.includes('summary')) {
                     try {
-                        const markdownPromise = convertPageToMarkdown(url, currentPage);
+                        const markdownPromise = convertPageToMarkdown(url, currentPage, scrapeOptions);
                         const timeoutPromise = new Promise<never>((_, reject) => {
                             setTimeout(() => reject(new Error(`Markdown conversion timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT);
                         });
@@ -875,7 +885,7 @@ async function executeRun(id: string, userId: string) {
                     try {
                         if (!markdown) {
                             markdown = await Promise.race([
-                                convertPageToMarkdown(url, currentPage),
+                                convertPageToMarkdown(url, currentPage, scrapeOptions),
                                 new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Markdown timed out`)), SCRAPE_TIMEOUT))
                             ]);
                         }
@@ -897,7 +907,7 @@ async function executeRun(id: string, userId: string) {
 
                 if (formats.includes('html')) {
                     try {
-                        const htmlPromise = convertPageToHTML(url, currentPage);
+                        const htmlPromise = convertPageToHTML(url, currentPage, scrapeOptions);
                         const timeoutPromise = new Promise<never>((_, reject) => {
                             setTimeout(() => reject(new Error(`HTML conversion timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT);
                         });
@@ -910,10 +920,24 @@ async function executeRun(id: string, userId: string) {
                     }
                 }
 
+                if (formats.includes('rawHtml')) {
+                  try {
+                    const rawHtml = await Promise.race([
+                      convertPageToRawHtml(url, currentPage, scrapeOptions),
+                      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Raw HTML capture timed out after ${SCRAPE_TIMEOUT / 1000}s`)), SCRAPE_TIMEOUT)),
+                    ]);
+                    if (rawHtml && rawHtml.trim().length > 0) {
+                      serializableOutput.rawHtml = [{ content: rawHtml }];
+                    }
+                  } catch (error: any) {
+                    logger.log('warn', `Raw HTML capture failed for API run ${plainRun.runId}: ${error.message}`);
+                  }
+                }
+
                 if (formats.includes('links')) {
                     try {
                         const links = await Promise.race([
-                            convertPageToLinks(url, currentPage),
+                            convertPageToLinks(url, currentPage, scrapeOptions),
                             new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Links extraction timed out`)), SCRAPE_TIMEOUT))
                         ]);
                         if (links && links.length > 0) {
@@ -941,6 +965,11 @@ async function executeRun(id: string, userId: string) {
                         logger.log('warn', `Smart query failed for API scrape run ${plainRun.runId}: ${agentErr.message}`);
                         serializableOutput.promptResult = [{ content: `Smart query failed: ${agentErr.message}`, steps: [] }];
                     }
+                }
+
+                // Every requested capture failed: report the run as failed, not as an empty success.
+                if (!hasRequestedScrapeOutput(formats, serializableOutput, binaryOutput)) {
+                    throw noScrapeOutputError(formats);
                 }
 
                 const finishedAt = new Date().toLocaleString();
@@ -1118,8 +1147,14 @@ async function executeRun(id: string, userId: string) {
         
         const INTERPRETATION_TIMEOUT = 600000;
 
+        // Fall back to the robot's saved formats when the run carries no override, so
+        // format-gated capture (rawHtml, screenshots) and output validation agree.
+        const overrideFormats = (plainRun.interpreterSettings as any)?.formats;
+        const effectiveFormats: string[] | undefined = Array.isArray(overrideFormats) && overrideFormats.length > 0
+            ? overrideFormats
+            : (recording.recording_meta as any).formats;
         const interpretationPromise = browser.interpreter.InterpretRecording(
-            workflow, currentPage, (newPage: Page) => currentPage = newPage, plainRun.interpreterSettings
+            workflow, currentPage, (newPage: Page) => currentPage = newPage, { ...plainRun.interpreterSettings, formats: effectiveFormats }
         );
 
         const timeoutPromise = new Promise<never>((_, reject) => {
@@ -1136,7 +1171,7 @@ async function executeRun(id: string, userId: string) {
         let postBinaryOutput: Record<string, any> = { ...(interpretationInfo.binaryOutput || {}) };
 
         if (robotType === 'crawl' || robotType === 'search') {
-            const outputFormats = run.interpreterSettings?.formats || (recording.recording_meta as any).formats as string[] | undefined;
+            const outputFormats = effectiveFormats;
             const llmConfig = {
                 provider: ((recording.recording_meta as any).promptLlmProvider || 'ollama') as 'anthropic' | 'openai' | 'ollama',
                 model: (recording.recording_meta as any).promptLlmModel as string | undefined,
@@ -1146,6 +1181,7 @@ async function executeRun(id: string, userId: string) {
             try {
                 const processedOutput = await processRobotOutputFormats({
                     robotType,
+                    scrapeOptions: getRobotScrapeOptions(recording),
                     outputFormats,
                     categorizedOutput: {
                         crawl: categorizedOutput.crawl as Record<string, any>,
@@ -1499,7 +1535,7 @@ async function waitForRunCompletion(runId: string, interval: number = 2000) {
  *                   enum: [markdown, html]
  *                 description: Optional override formats for this run.
  *           example:
- *             formats: ['markdown','html','text','links','summary','screenshot-visible','screenshot-fullpage']
+ *             formats: ['markdown','html','rawHtml','text','links','summary','screenshot-visible','screenshot-fullpage']
  *     responses:
  *       200:
  *         description: Robot run started successfully.
@@ -1839,8 +1875,9 @@ router.post("/robots/:id/schedule", requireAPIKey, async (req: Request, res: Res
 
         // Validate inputs and build the cron expression (shared with the dashboard route).
         let cronExpression: string;
+        let normalizedRunEvery: number;
         try {
-            ({ cronExpression } = buildCronExpression({
+            ({ cronExpression, runEvery: normalizedRunEvery } = buildCronExpression({
                 runEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth,
             }));
         } catch (validationError) {
@@ -1860,7 +1897,7 @@ router.post("/robots/:id/schedule", requireAPIKey, async (req: Request, res: Res
         // Single scoped update. No schedulerClaimedAt key => any stale claim is cleared.
         await robot.update({
             schedule: {
-                runEvery,
+                runEvery: normalizedRunEvery,
                 runEveryUnit,
                 startFrom,
                 dayOfMonth,

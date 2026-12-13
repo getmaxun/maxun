@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ConcurrencyField, CRAWL_CONCURRENCY_DEFAULT } from './CrawlOptionsFields';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -27,6 +28,8 @@ import {
 } from "../../../api/storage";
 import { DEFAULT_OUTPUT_FORMATS, DOC_PARSE_FORMAT_OPTIONS, OUTPUT_FORMAT_OPTIONS, OutputFormats } from '../../../constants/outputFormats';
 import { AgentRobotPanel, AgentCreationState } from './AgentRobotPanel';
+import { ScrapeOptionsFields } from './ScrapeOptionsFields';
+import { buildScrapeOptions, countScrapeOptionsSet, EMPTY_SCRAPE_OPTIONS_FORM, ScrapeOptionsForm } from '../../../constants/scrapeOptions';
 import {
   ChoiceToggle,
   CreatePanel,
@@ -383,6 +386,7 @@ const RobotCreate: React.FC = () => {
   const [outputFormats, setOutputFormats] = useState<OutputFormats[]>(DEFAULT_OUTPUT_FORMATS);
   const [scrapePromptInstructions, setScrapePromptInstructions] = useState('');
   const [scrapeCompareRuns, setScrapeCompareRuns] = useState(false);
+  const [scrapeOptionsForm, setScrapeOptionsForm] = useState<ScrapeOptionsForm>(EMPTY_SCRAPE_OPTIONS_FORM);
   const scrapePromptLlm = useLlmConfig();
 
   const [crawlRobotName, setCrawlRobotName] = useState('');
@@ -396,7 +400,11 @@ const RobotCreate: React.FC = () => {
   const [crawlUseSitemap, setCrawlUseSitemap] = useState(true);
   const [crawlFollowLinks, setCrawlFollowLinks] = useState(true);
   const [crawlRespectRobots, setCrawlRespectRobots] = useState(true);
+  const [crawlAllowExternalLinks, setCrawlAllowExternalLinks] = useState(false);
+  const [crawlIgnoreQueryParameters, setCrawlIgnoreQueryParameters] = useState(false);
+  const [crawlConcurrency, setCrawlConcurrency] = useState(CRAWL_CONCURRENCY_DEFAULT);
   const [crawlOutputFormats, setCrawlOutputFormats] = useState<OutputFormats[]>(DEFAULT_OUTPUT_FORMATS);
+  const [crawlScrapeOptionsForm, setCrawlScrapeOptionsForm] = useState<ScrapeOptionsForm>(EMPTY_SCRAPE_OPTIONS_FORM);
   const crawlSummaryLlm = useLlmConfig();
 
   const [searchRobotName, setSearchRobotName] = useState('');
@@ -406,6 +414,7 @@ const RobotCreate: React.FC = () => {
   const [searchMode, setSearchMode] = useState<'discover' | 'scrape'>('discover');
   const [searchTimeRange, setSearchTimeRange] = useState<'day' | 'week' | 'month' | 'year' | ''>('');
   const [searchOutputFormats, setSearchOutputFormats] = useState<OutputFormats[]>(DEFAULT_OUTPUT_FORMATS);
+  const [searchScrapeOptionsForm, setSearchScrapeOptionsForm] = useState<ScrapeOptionsForm>(EMPTY_SCRAPE_OPTIONS_FORM);
   const searchSummaryLlm = useLlmConfig();
 
   const [documentFile, setDocumentFile] = useState<File | null>(null);
@@ -707,6 +716,11 @@ const RobotCreate: React.FC = () => {
       setScrapeUrlError(INVALID_URL_MESSAGE);
       return;
     }
+    const { options: scrapeOptions, error: scrapeOptionsError } = buildScrapeOptions(scrapeOptionsForm);
+    if (scrapeOptionsError) {
+      notify('error', scrapeOptionsError);
+      return;
+    }
     setIsLoading(true);
     try {
       const hasPrompt = !!scrapePromptInstructions.trim();
@@ -720,6 +734,7 @@ const RobotCreate: React.FC = () => {
         needsLlm ? scrapePromptLlm.model.trim() || undefined : undefined,
         needsLlm && scrapePromptLlm.provider !== 'ollama' ? scrapePromptLlm.apiKey || undefined : undefined,
         needsLlm && scrapePromptLlm.provider !== 'anthropic' ? scrapePromptLlm.baseUrl || undefined : undefined,
+        scrapeOptions,
       );
       if (result && scrapeCompareRuns && result.robot?.recording_meta?.id) {
         await enableMonitoring(result.robot.recording_meta.id, scrapeRobotName);
@@ -765,6 +780,12 @@ const RobotCreate: React.FC = () => {
       return;
     }
 
+    const { options: crawlScrapeOptions, error: crawlScrapeOptionsError } = buildScrapeOptions(crawlScrapeOptionsForm, { allowMobile: false });
+    if (crawlScrapeOptionsError) {
+      notify('error', crawlScrapeOptionsError);
+      return;
+    }
+
     setIsLoading(true);
     try {
       const result = await createCrawlRobot(
@@ -778,7 +799,12 @@ const RobotCreate: React.FC = () => {
           excludePaths: crawlExcludePaths ? crawlExcludePaths.split(',').map(p => p.trim()) : [],
           useSitemap: crawlUseSitemap,
           followLinks: crawlFollowLinks,
-          respectRobots: crawlRespectRobots
+          respectRobots: crawlRespectRobots,
+          ...(crawlScrapeOptions ? { scrapeOptions: crawlScrapeOptions } : {}),
+          // Only non-default values are stored; the engine supplies the defaults.
+          ...(crawlAllowExternalLinks ? { allowExternalLinks: true } : {}),
+          ...(crawlIgnoreQueryParameters ? { ignoreQueryParameters: true } : {}),
+          ...(crawlConcurrency !== CRAWL_CONCURRENCY_DEFAULT ? { concurrency: crawlConcurrency } : {}),
         },
         crawlOutputFormats,
         wantsSummary ? crawlSummaryLlm.provider : undefined,
@@ -819,6 +845,14 @@ const RobotCreate: React.FC = () => {
       return;
     }
 
+    const { options: searchScrapeOptions, error: searchScrapeOptionsError } = searchMode === 'scrape'
+      ? buildScrapeOptions(searchScrapeOptionsForm, { allowMobile: false })
+      : { options: undefined, error: undefined };
+    if (searchScrapeOptionsError) {
+      notify('error', searchScrapeOptionsError);
+      return;
+    }
+
     setIsLoading(true);
     try {
       const formatsForRequest = searchMode === 'discover' ? [] : searchOutputFormats;
@@ -832,7 +866,8 @@ const RobotCreate: React.FC = () => {
           filters: {
             timeRange: searchTimeRange ? searchTimeRange as 'day' | 'week' | 'month' | 'year' : undefined
           },
-          mode: searchMode
+          mode: searchMode,
+          ...(searchScrapeOptions ? { scrapeOptions: searchScrapeOptions } : {}),
         },
         formatsForRequest,
         wantsSummary ? searchSummaryLlm.provider : undefined,
@@ -1141,6 +1176,10 @@ const RobotCreate: React.FC = () => {
                 />
               </OptionsSection>
 
+              <OptionsSection label="Page configuration" defaultOpen={countScrapeOptionsSet(scrapeOptionsForm) > 0}>
+                <ScrapeOptionsFields value={scrapeOptionsForm} onChange={setScrapeOptionsForm} />
+              </OptionsSection>
+
               <OptionsSection label="Model settings">
                 <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 2, mb: 2 }}>
                   Used for Smart Queries and summary output.
@@ -1245,10 +1284,19 @@ const RobotCreate: React.FC = () => {
                       {...smallFieldProps}
                     />
                   </OptionField>
+                  <OptionField>
+                    <ConcurrencyField value={crawlConcurrency} onChange={setCrawlConcurrency} />
+                  </OptionField>
                 </Box>
                 <OptionRow title="Use the sitemap" description="Find pages listed in the site's sitemap.xml." checked={crawlUseSitemap} onChange={setCrawlUseSitemap} />
                 <OptionRow title="Follow links" description="Discover more pages through the links on each page." checked={crawlFollowLinks} onChange={setCrawlFollowLinks} />
                 <OptionRow title="Respect robots.txt" description="Skip pages the site asks crawlers not to visit." checked={crawlRespectRobots} onChange={setCrawlRespectRobots} />
+                <OptionRow title="Allow external links" description="Also follow links to other domains (still bounded by the page limit and link depth)." checked={crawlAllowExternalLinks} onChange={setCrawlAllowExternalLinks} />
+                <OptionRow title="Ignore query parameters" description="Treat URLs that differ only in their query string as the same page." checked={crawlIgnoreQueryParameters} onChange={setCrawlIgnoreQueryParameters} />
+              </OptionsSection>
+
+              <OptionsSection label="Page configuration" defaultOpen={countScrapeOptionsSet(crawlScrapeOptionsForm, false) > 0}>
+                <ScrapeOptionsFields value={crawlScrapeOptionsForm} onChange={setCrawlScrapeOptionsForm} allowMobile={false} />
               </OptionsSection>
             </Box>
           </CreatePanel>
@@ -1324,6 +1372,12 @@ const RobotCreate: React.FC = () => {
                   <Box sx={{ pt: 1 }}>
                     <LlmSettings config={searchSummaryLlm} providerLabel="Summary LLM provider" anthropicApiKeyHelperText={SUMMARY_API_KEY_HELPER} />
                   </Box>
+                </OptionsSection>
+              )}
+
+              {searchMode === 'scrape' && (
+                <OptionsSection label="Page configuration" defaultOpen={countScrapeOptionsSet(searchScrapeOptionsForm, false) > 0}>
+                  <ScrapeOptionsFields value={searchScrapeOptionsForm} onChange={setSearchScrapeOptionsForm} allowMobile={false} />
                 </OptionsSection>
               )}
             </Box>

@@ -6,6 +6,7 @@ import { Socket } from "socket.io";
 import { Page } from "playwright-core";
 import { InterpreterSettings } from "../../types";
 import { decrypt } from "../../utils/auth";
+import { checkRequestUrl } from "../../utils/navigation-guard";
 import Run from "../../models/Run";
 import { BinaryOutputService } from "../../storage/mino";
 
@@ -282,6 +283,9 @@ export class WorkflowInterpreter {
     const options = {
       ...settings,
       mode: 'editor',
+      // Requests the engine fetches itself (custom-header crawl / search
+      // requests) bypass the context's navigation guard, so it checks them here.
+      requestGuard: checkRequestUrl,
       debugChannel: {
         activeId: (id: any) => {
           this.activeId = id;
@@ -683,6 +687,7 @@ export class WorkflowInterpreter {
 
     const options = {
       ...settings,
+      requestGuard: checkRequestUrl,
       debugChannel: {
         activeId: (id: any) => {
           this.activeId = id;

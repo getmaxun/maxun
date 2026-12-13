@@ -10,7 +10,7 @@ i18n
   .init({
     fallbackLng: 'en',
     debug: import.meta.env.DEV,
-    supportedLngs: ['en', 'es', 'ja', 'zh', 'de', 'tr', 'ko', 'he', 'az'],
+    supportedLngs: ['en', 'es', 'ja', 'zh', 'de', 'tr', 'ko', 'he', 'az', 'ar'],
     interpolation: {
       escapeValue: false, // React already escapes
     },
@@ -20,7 +20,7 @@ i18n
   });
 
 // Keep document direction in sync with the active language (Hebrew is RTL).
-const RTL_LANGUAGES = ['he'];
+const RTL_LANGUAGES = ['he', 'ar'];
 
 // Compare on the base subtag: i18next emits whatever was requested, so a
 // regional code like 'he-IL' must still count as Hebrew.

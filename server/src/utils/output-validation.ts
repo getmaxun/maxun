@@ -24,6 +24,41 @@ export function hasPartialOutput(
   );
 }
 
+/**
+ * True if a scrape run produced at least one of the formats it was asked for:
+ * screenshots in binaryOutput, the others as non-empty entries in
+ * serializableOutput (`[{ content }]`, or `[{ url }]` for links). A successful
+ * smart query also counts. Used to fail a scrape whose every requested
+ * capture failed, instead of reporting an empty run as a success.
+ */
+export function hasRequestedScrapeOutput(
+  formats: readonly string[],
+  serializableOutput?: Record<string, any> | null,
+  binaryOutput?: Record<string, any> | null
+): boolean {
+  const hasEntry = (value: any): boolean =>
+    Array.isArray(value) && value.some((entry) => {
+      if (!entry || typeof entry !== 'object') return false;
+      if (typeof entry.url === 'string') return entry.url.trim().length > 0;
+      return typeof entry.content === 'string' && entry.content.trim().length > 0;
+    });
+
+  const producedFormat = formats.some((format) =>
+    format.startsWith('screenshot-')
+      ? !!binaryOutput && !!binaryOutput[format]
+      : hasEntry(serializableOutput?.[format])
+  );
+  const promptSucceeded = Array.isArray(serializableOutput?.promptResult)
+    && serializableOutput!.promptResult.some((entry: any) => entry?.success === true);
+
+  return producedFormat || promptSucceeded;
+}
+
+/** Message for a scrape run that produced none of its requested formats. */
+export function noScrapeOutputError(formats: readonly string[]): Error {
+  return new Error(`No output was captured for the requested formats (${formats.join(', ')})`);
+}
+
 export interface RunLike {
   reload: () => Promise<any>;
   serializableOutput?: Record<string, any> | null;
@@ -96,6 +131,7 @@ export function hasExpectedRobotOutput(
   const formatToFieldMap: Record<string, string> = {
     'markdown': 'markdown',
     'html': 'html',
+    'rawHtml': 'rawHtml',
     'text': 'text',
     'screenshot-visible': 'screenshotVisible',
     'screenshot-fullpage': 'screenshotFullpage',
@@ -128,6 +164,10 @@ export function hasExpectedRobotOutput(
   if (robotType === 'search') {
     const results = (categorizedOutput.search as any)?.['Search Results']?.results;
     if (!Array.isArray(results) || results.length === 0) return false;
+
+    // Discover mode returns url/title/description/position only, never format
+    // fields, so a format override must not fail a successful discovery.
+    if ((categorizedOutput.search as any)?.['Search Results']?.mode !== 'scrape') return true;
 
     return results.some((result: any) => {
       if (result.error) return false;

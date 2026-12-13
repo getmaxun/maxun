@@ -30,13 +30,26 @@ export class ScheduleValidationError extends Error {
 export type RunEveryUnit = 'MINUTES' | 'HOURS' | 'DAYS' | 'WEEKS' | 'MONTHS';
 
 export interface ScheduleInput {
-  runEvery: number;
+  /** Comes straight from the request body: a number, or a numeric string from API clients. */
+  runEvery: unknown;
   runEveryUnit: RunEveryUnit;
   startFrom: string;
   atTimeStart: string;
   atTimeEnd: string;
   timezone: string;
   dayOfMonth?: string;
+}
+
+/**
+ * A positive whole number, given as a number or as a string of digits ("2").
+ * Anything else (booleans, arrays, "1.5", "0x2", "1e1") is not an interval;
+ * Number() alone would turn true into 1 and [2] into 2.
+ */
+function parseRunEvery(value: unknown): number | null {
+  const parsed = typeof value === 'number' ? value
+    : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value)
+    : NaN;
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
 }
 
 const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
@@ -47,12 +60,18 @@ const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 
  * unit, generated-cron sanity) so both the dashboard route and the API route
  * share one implementation. Throws ScheduleValidationError on any bad input.
  */
-export function buildCronExpression(input: ScheduleInput): { cronExpression: string } {
-  const { runEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth } = input;
+export function buildCronExpression(input: ScheduleInput): { cronExpression: string; runEvery: number } {
+  const { runEvery: rawRunEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth } = input;
 
   // Required parameters
-  if (runEvery === undefined || runEvery === null || !runEveryUnit || !startFrom || !atTimeStart || !atTimeEnd || !timezone) {
+  if (rawRunEvery === undefined || rawRunEvery === null || !runEveryUnit || !startFrom || !atTimeStart || !atTimeEnd || !timezone) {
     throw new ScheduleValidationError('body', 'Missing required parameters');
+  }
+
+  // Interval: callers store this normalized number, not the raw request value.
+  const runEvery = parseRunEvery(rawRunEvery);
+  if (runEvery === null) {
+    throw new ScheduleValidationError('runEvery', 'Invalid interval');
   }
 
   // Timezone
@@ -94,6 +113,22 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
     throw new ScheduleValidationError('runEvery', 'Weekly schedules only support an interval of 1');
   }
 
+  // Hourly runs repeat inside one day's window, so a step of 24 hours or more
+  // only ever reaches the start hour: it runs once a day. Use DAYS for that.
+  if (runEveryUnit === 'HOURS' && runEvery > 23) {
+    throw new ScheduleValidationError('runEvery', 'Hourly schedules only support an interval of up to 23; use days for longer intervals');
+  }
+
+  // The minute field restarts every hour, so only steps that divide 60 run
+  // evenly: */45 fires at :00 and :45 (45 then 15 minutes apart), and a step
+  // above 60 just runs hourly.
+  if (runEveryUnit === 'MINUTES' && 60 % runEvery !== 0) {
+    throw new ScheduleValidationError(
+      'runEvery',
+      'Minute schedules only support intervals of up to 60 that divide an hour evenly: 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30 or 60'
+    );
+  }
+
   const dom = Number(dayOfMonth);
   if (runEveryUnit === 'MONTHS' && (!dayOfMonth || !Number.isInteger(dom) || dom < 1 || dom > 31)) {
     throw new ScheduleValidationError('dayOfMonth', 'Invalid day of month');
@@ -107,9 +142,15 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
     case 'MINUTES':
       cronExpression = `*/${runEvery} ${startHours}-${endHours} * * *`;
       break;
-    case 'HOURS':
-      cronExpression = `${startMinutes} ${startHours}-${endHours}/${runEvery} * * *`;
+    case 'HOURS': {
+      const lastHour = startMinutes > endMinutes ? endHours - 1 : endHours;
+      const hours: number[] = [];
+      for (let hour = startHours; hour <= lastHour; hour += runEvery) {
+        hours.push(hour);
+      }
+      cronExpression = `${startMinutes} ${hours.join(',')} * * *`;
       break;
+    }
     case 'DAYS':
       cronExpression = `${startMinutes} ${startHours} */${runEvery} * *`;
       break;
@@ -129,5 +170,5 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
     throw new ScheduleValidationError('runEvery', 'Invalid cron expression generated');
   }
 
-  return { cronExpression };
+  return { cronExpression, runEvery };
 }

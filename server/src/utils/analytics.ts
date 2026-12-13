@@ -33,11 +33,31 @@ function analyticsMetadata() {
     };
 }
 
+/**
+ * Returns a copy of `value` with `headers` and `cookies` removed from every
+ * `scrapeOptions` object (robot meta, crawl / search configs), so credentials
+ * saved on a robot never leave the server in telemetry. The input is not changed.
+ */
+export function redactScrapeSecrets(value: any): any {
+    if (Array.isArray(value)) return value.map(redactScrapeSecrets);
+    if (!value || typeof value !== 'object' || value instanceof Date) return value;
+    const out: Record<string, any> = {};
+    for (const [key, child] of Object.entries(value)) {
+        if (key === 'scrapeOptions' && child && typeof child === 'object' && !Array.isArray(child)) {
+            const { headers, cookies, ...rest } = child as Record<string, any>;
+            out[key] = rest;
+        } else {
+            out[key] = redactScrapeSecrets(child);
+        }
+    }
+    return out;
+}
+
 export function capture(event: any, data = {}) {
     if (process.env.MAXUN_TELEMETRY !== 'true') return;
 
     const distinctId = ANALYTICS_ID || DEFAULT_DISTINCT_ID;
-    const payload = { ...data, ...analyticsMetadata() };
+    const payload = { ...redactScrapeSecrets(data), ...analyticsMetadata() };
 
     posthogClient.capture({
         distinctId,
