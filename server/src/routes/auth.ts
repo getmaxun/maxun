@@ -7,6 +7,7 @@ import { requireSignIn } from "../middlewares/auth";
 import { genAPIKey } from "../utils/api";
 import { google } from "googleapis";
 import { capture } from "../utils/analytics";
+import { listSpreadsheets } from "../utils/gsheetFiles";
 import crypto from 'crypto';
 
 declare module "express-session" {
@@ -443,12 +444,7 @@ router.get(
 
       // List user's Google Sheets from their Google Drive
       const drive = google.drive({ version: "v3", auth: oauth2Client });
-      const response = await drive.files.list({
-        q: "mimeType='application/vnd.google-apps.spreadsheet'", // List only Google Sheets files
-        fields: "files(id, name)", // Retrieve the ID and name of each file
-      });
-
-      const files = response.data.files || [];
+      const files = await listSpreadsheets(drive);
       if (files.length === 0) {
         return res.status(404).json({ message: "No spreadsheets found." });
       }
@@ -557,12 +553,7 @@ router.get("/gsheets/files", requireSignIn, async (req, res) => {
 
     // List user's Google Sheets files from their Google Drive
     const drive = google.drive({ version: "v3", auth: oauth2Client });
-    const response = await drive.files.list({
-      q: "mimeType='application/vnd.google-apps.spreadsheet'",
-      fields: "files(id, name)",
-    });
-
-    const files = response.data.files || [];
+    const files = await listSpreadsheets(drive);
     if (files.length === 0) {
       return res.status(404).json({ message: "No spreadsheets found." });
     }
