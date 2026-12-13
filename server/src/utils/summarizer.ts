@@ -25,6 +25,9 @@ function stripUnderscoreEmphasis(input: string, width: 1 | 2): string {
     .map((match) => {
       const value = match[0];
       const start = match.index;
+      if (start === undefined) {
+        throw new Error('Expected match.index to be defined');
+      }
       const trailing = /(_+)(?:(?![_\\/])\p{P})*$/u.exec(value);
       const leading = /(^|[^\p{L}\p{M}\p{N}_\\/])(_{1,3})(?!_)/iu.exec(value);
       let opening: { index: number; width: number; confirmed: boolean } | undefined;
