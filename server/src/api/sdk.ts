@@ -16,8 +16,7 @@ import { handleRunRecording } from "./record";
 import { WorkflowEnricher } from "../sdk/workflowEnricher";
 import { cancelScheduledWorkflow, scheduleWorkflow } from '../storage/schedule';
 import { encrypt } from '../utils/auth';
-import { computeNextRun } from "../utils/schedule";
-import moment from 'moment-timezone';
+import { computeNextRun, buildCronExpression, ScheduleValidationError } from "../utils/schedule";
 import {
     DEFAULT_OUTPUT_FORMATS,
     parseOutputFormats,
@@ -577,52 +576,18 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
                     });
                 }
 
-                if (!moment.tz.zone(timezone)) {
-                    return res.status(400).json({
-                        error: "Invalid timezone"
-                    });
-                }
-
-                const [startHours, startMinutes] = atTimeStart.split(':').map(Number);
-                const [endHours, endMinutes] = atTimeEnd.split(':').map(Number);
-
-                if (isNaN(startHours) || isNaN(startMinutes) || isNaN(endHours) || isNaN(endMinutes) ||
-                    startHours < 0 || startHours > 23 || startMinutes < 0 || startMinutes > 59 ||
-                    endHours < 0 || endHours > 23 || endMinutes < 0 || endMinutes > 59) {
-                    return res.status(400).json({ error: 'Invalid time format. Expected HH:MM (e.g., 09:30)' });
-                }
-
-                const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-                if (!days.includes(startFrom)) {
-                    return res.status(400).json({ error: 'Invalid startFrom day. Must be one of: SUNDAY, MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY' });
-                }
-
-                let cronExpression;
-                const dayIndex = days.indexOf(startFrom);
-
-                switch (runEveryUnit) {
-                    case 'MINUTES':
-                        cronExpression = `*/${runEvery} * * * *`;
-                        break;
-                    case 'HOURS':
-                        cronExpression = `${startMinutes} */${runEvery} * * *`;
-                        break;
-                    case 'DAYS':
-                        cronExpression = `${startMinutes} ${startHours} */${runEvery} * *`;
-                        break;
-                    case 'WEEKS':
-                        cronExpression = `${startMinutes} ${startHours} * * ${dayIndex}`;
-                        break;
-                    case 'MONTHS':
-                        cronExpression = `${startMinutes} ${startHours} ${dayOfMonth} */${runEvery} *`;
-                        if (startFrom !== 'SUNDAY') {
-                            cronExpression += ` ${dayIndex}`;
-                        }
-                        break;
-                    default:
-                        return res.status(400).json({
-                            error: "Invalid runEveryUnit. Must be one of: MINUTES, HOURS, DAYS, WEEKS, MONTHS"
-                        });
+                // Validate inputs and build the cron expression (shared with the other schedule routes).
+                let cronExpression: string;
+                let normalizedRunEvery: number;
+                try {
+                    ({ cronExpression, runEvery: normalizedRunEvery } = buildCronExpression({
+                        runEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth,
+                    }));
+                } catch (validationError) {
+                    if (validationError instanceof ScheduleValidationError) {
+                        return res.status(400).json({ error: validationError.message });
+                    }
+                    throw validationError;
                 }
 
                 try {
@@ -644,7 +609,7 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
                 const nextRunAt = computeNextRun(cronExpression, timezone);
 
                 updateData.schedule = {
-                    runEvery,
+                    runEvery: normalizedRunEvery,
                     runEveryUnit,
                     timezone,
                     startFrom,
