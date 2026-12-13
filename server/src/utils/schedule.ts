@@ -113,6 +113,12 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
     throw new ScheduleValidationError('runEvery', 'Weekly schedules only support an interval of 1');
   }
 
+  // Hourly runs repeat inside one day's window, so a step of 24 hours or more
+  // only ever reaches the start hour: it runs once a day. Use DAYS for that.
+  if (runEveryUnit === 'HOURS' && runEvery > 23) {
+    throw new ScheduleValidationError('runEvery', 'Hourly schedules only support an interval of up to 23; use days for longer intervals');
+  }
+
   // The minute field restarts every hour, so only steps that divide 60 run
   // evenly: */45 fires at :00 and :45 (45 then 15 minutes apart), and a step
   // above 60 just runs hourly.
