@@ -91,3 +91,18 @@ test('minute intervals are accepted up to 60 and rejected above it', () => {
     assert.throws(() => buildCronExpression({ ...input, runEvery }), /up to 60/);
   }
 });
+
+test('hourly intervals are accepted up to 23 and rejected above it', () => {
+  const input = {
+    runEveryUnit: 'HOURS' as const,
+    startFrom: 'MONDAY',
+    atTimeStart: '00:00',
+    atTimeEnd: '23:59',
+    timezone: 'UTC',
+  };
+  assert.equal(buildCronExpression({ ...input, runEvery: 23 }).cronExpression, '0 0,23 * * *');
+  // 24 and above would only ever reach the start hour: once a day.
+  for (const runEvery of [24, 30, 48, '24']) {
+    assert.throws(() => buildCronExpression({ ...input, runEvery }), /up to 23/);
+  }
+});
