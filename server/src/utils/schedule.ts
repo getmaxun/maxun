@@ -119,9 +119,14 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
     throw new ScheduleValidationError('runEvery', 'Hourly schedules only support an interval of up to 23; use days for longer intervals');
   }
 
-  // The minute field restarts every hour, so a step above 60 would just run hourly.
-  if (runEveryUnit === 'MINUTES' && runEvery > 60) {
-    throw new ScheduleValidationError('runEvery', 'Minute schedules only support an interval of up to 60');
+  // The minute field restarts every hour, so only steps that divide 60 run
+  // evenly: */45 fires at :00 and :45 (45 then 15 minutes apart), and a step
+  // above 60 just runs hourly.
+  if (runEveryUnit === 'MINUTES' && 60 % runEvery !== 0) {
+    throw new ScheduleValidationError(
+      'runEvery',
+      'Minute schedules only support intervals of up to 60 that divide an hour evenly: 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30 or 60'
+    );
   }
 
   const dom = Number(dayOfMonth);

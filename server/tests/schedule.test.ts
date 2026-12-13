@@ -106,3 +106,20 @@ test('hourly intervals are accepted up to 23 and rejected above it', () => {
     assert.throws(() => buildCronExpression({ ...input, runEvery }), /up to 23/);
   }
 });
+
+test('minute intervals must divide an hour evenly', () => {
+  const input = {
+    runEveryUnit: 'MINUTES' as const,
+    startFrom: 'MONDAY',
+    atTimeStart: '09:00',
+    atTimeEnd: '17:00',
+    timezone: 'UTC',
+  };
+  for (const runEvery of [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60, '15']) {
+    assert.equal(buildCronExpression({ ...input, runEvery }).runEvery, Number(runEvery));
+  }
+  // */45 runs at :00 and :45 (45 then 15 minutes apart), */7 at :00 :07 ... :56 :00.
+  for (const runEvery of [7, 8, 9, 25, 40, 45, 59, '45']) {
+    assert.throws(() => buildCronExpression({ ...input, runEvery }), /divide an hour evenly/);
+  }
+});
