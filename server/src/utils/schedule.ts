@@ -113,6 +113,11 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
     throw new ScheduleValidationError('runEvery', 'Weekly schedules only support an interval of 1');
   }
 
+  // The minute field restarts every hour, so a step above 60 would just run hourly.
+  if (runEveryUnit === 'MINUTES' && runEvery > 60) {
+    throw new ScheduleValidationError('runEvery', 'Minute schedules only support an interval of up to 60');
+  }
+
   const dom = Number(dayOfMonth);
   if (runEveryUnit === 'MONTHS' && (!dayOfMonth || !Number.isInteger(dom) || dom < 1 || dom > 31)) {
     throw new ScheduleValidationError('dayOfMonth', 'Invalid day of month');

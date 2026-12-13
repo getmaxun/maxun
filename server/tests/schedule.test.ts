@@ -77,3 +77,17 @@ for (const runEveryUnit of ['MINUTES', 'DAYS', 'WEEKS', 'MONTHS'] as const) {
     }
   });
 }
+
+test('minute intervals are accepted up to 60 and rejected above it', () => {
+  const input = {
+    runEveryUnit: 'MINUTES' as const,
+    startFrom: 'MONDAY',
+    atTimeStart: '09:00',
+    atTimeEnd: '17:00',
+    timezone: 'UTC',
+  };
+  assert.equal(buildCronExpression({ ...input, runEvery: 60 }).runEvery, 60);
+  for (const runEvery of [61, 90, '120']) {
+    assert.throws(() => buildCronExpression({ ...input, runEvery }), /up to 60/);
+  }
+});
