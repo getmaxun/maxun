@@ -338,6 +338,14 @@ export const NavBar: React.FC<NavBarProps> = ({
                       </MenuItem>
                       <MenuItem
                         onClick={() => {
+                          changeLanguage("zh-TW");
+                          handleMenuClose();
+                        }}
+                      >
+                        繁體中文
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() => {
                           changeLanguage("de");
                           handleMenuClose();
                         }}
@@ -471,6 +479,14 @@ export const NavBar: React.FC<NavBarProps> = ({
                   }}
                 >
                   中文
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    changeLanguage("zh-TW");
+                    handleMenuClose();
+                  }}
+                >
+                  繁體中文
                 </MenuItem>
                 <MenuItem
                   onClick={() => {
