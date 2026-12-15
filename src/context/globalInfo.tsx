@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { AlertSnackbarProps } from "../components/ui/AlertSnackbar";
 import { WhereWhatPair } from "maxun-core";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,6 +18,8 @@ const createDataCacheClient = () => new QueryClient({
 
 const dataCacheKeys = {
   runs: ['cached-runs'] as const,
+  // Kept under a separate prefix so invalidating runs never touches it.
+  runsMeta: ['cached-runs-meta'] as const,
   recordings: ['cached-recordings'] as const,
 } as const;
 
@@ -152,10 +154,49 @@ const globalInfoContext = createContext<GlobalInfo>(globalInfoStore as GlobalInf
 
 export const useGlobalInfoStore = () => useContext(globalInfoContext);
 
+/** Runs fetched per "Load more" click (server default page size). */
+export const RUNS_PAGE_SIZE = 100;
+/** Server-side cap on `limit` for GET /storage/runs. */
+const RUNS_MAX_REQUEST = 200;
+
+interface RunsMeta {
+  totalCount: number;
+  /** Number of rows loaded from the server (excludes optimistic rows). */
+  loadedCount: number;
+}
+
+/** Fetches `count` runs starting at `offset`, in chunks the server accepts. */
+const fetchRunsRange = async (count: number, offset: number) => {
+  const runs: any[] = [];
+  let totalCount: number | undefined;
+  while (runs.length < count) {
+    const limit = Math.min(RUNS_MAX_REQUEST, count - runs.length);
+    const batch = await getStoredRuns({ limit, offset: offset + runs.length });
+    if (!batch) return null;
+    if (typeof (batch as any).totalCount === 'number') totalCount = (batch as any).totalCount;
+    runs.push(...batch);
+    if (batch.length < limit) break;
+  }
+  return { runs, totalCount: totalCount ?? offset + runs.length };
+};
+
+
 export const useCachedRuns = () => {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: dataCacheKeys.runs,
     queryFn: async () => {
+       const metaKey = [...dataCacheKeys.runsMeta];
+      // Keep however many runs the user already loaded via "Load more" across refetches.
+      const previous = queryClient.getQueryData<RunsMeta>(metaKey);
+      const wanted = Math.max(RUNS_PAGE_SIZE, previous?.loadedCount ?? 0);
+      const result = await fetchRunsRange(wanted, 0);
+      if (!result) throw new Error('Failed to fetch runs data');
+      queryClient.setQueryData<RunsMeta>(metaKey, {
+        totalCount: result.totalCount,
+        loadedCount: result.runs.length,
+      });
+
       const runs = await getStoredRuns();
       if (!runs) throw new Error('Failed to fetch runs data');
       return runs.map((run: any, index: number) => ({ id: index, ...run }));
@@ -164,6 +205,58 @@ export const useCachedRuns = () => {
     gcTime: 5 * 60 * 1000,
     retry: 2,
   });
+};
+
+/**
+ * Total run count reported by the server plus a "load more" action that fetches
+ * the next page and appends it to the cached runs list.
+ */
+export const useRunsPagination = () => {
+  const queryClient = useQueryClient();
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const metaKey = useMemo(() => [...dataCacheKeys.runsMeta, ], []);
+
+  // Read-only observer of the meta entry written by useCachedRuns / loadMore.
+  const { data: meta } = useQuery<RunsMeta | null>({
+    queryKey: metaKey,
+    queryFn: () => queryClient.getQueryData<RunsMeta>(metaKey) ?? null,
+    enabled: false,
+    gcTime: 5 * 60 * 1000,
+  });
+
+  const loadMore = useCallback(async () => {
+    const current = queryClient.getQueryData<RunsMeta>(metaKey);
+    if (!current || isLoadingMore) return null;
+    setIsLoadingMore(true);
+    try {
+      const result = await fetchRunsRange(RUNS_PAGE_SIZE, current.loadedCount);
+      if (!result) return false;
+      queryClient.setQueryData([...dataCacheKeys.runs], (oldData: any[] | undefined) => {
+        const existing = oldData ?? [];
+        // New runs created since the first page shift offsets; drop the overlap.
+        const seen = new Set(existing.map((r: any) => r.runId));
+        const merged = [...existing, ...result.runs.filter((r: any) => !seen.has(r.runId))];
+        return merged.map((run: any, index: number) => ({ ...run, id: index }));
+      });
+      queryClient.setQueryData<RunsMeta>(metaKey, {
+        totalCount: result.totalCount,
+        loadedCount: current.loadedCount + result.runs.length,
+      });
+      return true;
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [isLoadingMore, metaKey, queryClient]);
+
+  const totalCount = meta?.totalCount;
+  const loadedCount = meta?.loadedCount ?? 0;
+  return {
+    totalCount,
+    loadedCount,
+    hasMore: totalCount !== undefined && loadedCount < totalCount,
+    isLoadingMore,
+    loadMore,
+  };
 };
 
 export const useCacheInvalidation = () => {

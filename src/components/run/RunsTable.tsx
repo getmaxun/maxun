@@ -14,7 +14,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import SearchIcon from '@mui/icons-material/Search';
 import DeleteForever from '@mui/icons-material/DeleteForever';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useGlobalInfoStore, useCachedRuns, useCachedRecordings, useCacheInvalidation } from "../../context/globalInfo";
+import { useGlobalInfoStore, useCachedRuns, useCachedRecordings, useCacheInvalidation, useRunsPagination } from "../../context/globalInfo";
 import { getCurrentRobotNames, getRunGroupName, runGroupMatchesSearch } from "../../helpers/robotNames";
 import { RunSettings } from "./RunSettings";
 import { CollapsibleRow } from "./ColapsibleRow";
@@ -143,6 +143,14 @@ export const RunsTable: React.FC<RunsTableProps> = ({
   const { notify, rerenderRuns, setRerenderRuns } = useGlobalInfoStore();
   const { data: rows = [], isLoading: isFetching, error, refetch } = useCachedRuns();
   const { invalidateRuns } = useCacheInvalidation();
+  const { totalCount, loadedCount, hasMore, isLoadingMore, loadMore } = useRunsPagination();
+
+  const handleLoadMore = useCallback(async () => {
+    const ok = await loadMore();
+    if (ok === false) {
+      notify('error', t('runstable.notifications.fetch_error'));
+    }
+  }, [loadMore, notify, t]);
   const { data: recordings = [] } = useCachedRecordings();
   const robotNames = useMemo(() => getCurrentRobotNames(recordings), [recordings]);
 
@@ -539,9 +547,18 @@ export const RunsTable: React.FC<RunsTableProps> = ({
   return (
     <React.Fragment>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-        <Typography variant="h6" component="h2">
-          {t('runstable.runs', 'Runs')}
-        </Typography>
+      <Box display="flex" alignItems="baseline" gap={1}>
+          <Typography variant="h6" component="h2">
+            {t('runstable.runs', 'Runs')}
+          </Typography>
+          {totalCount !== undefined && (
+            <Typography variant="body2" color="text.secondary">
+              {hasMore
+                ? t('runstable.count_partial', { loaded: loadedCount, total: totalCount, defaultValue: '{{loaded}} of {{total}} loaded' })
+                : t('runstable.count_total', { count: totalCount, defaultValue: '{{count}} total' })}
+            </Typography>
+          )}
+        </Box>
         <TextField
           size="small"
           placeholder={t('runstable.search', 'Search runs...')}
@@ -709,6 +726,15 @@ export const RunsTable: React.FC<RunsTableProps> = ({
             rowsPerPageOptions={[]}
           />
         </>
+      )}
+      {!isFetching && hasMore && (
+        <Box display="flex" justifyContent="center" mt={1} mb={2}>
+          <Button variant="outlined" onClick={handleLoadMore} disabled={isLoadingMore}>
+            {isLoadingMore
+              ? <CircularProgress size={20} color="inherit" />
+              : t('runstable.load_more', { defaultValue: 'Load more runs' })}
+          </Button>
+        </Box>
       )}
       <Dialog
         open={deleteAllRobotMetaId !== null}
