@@ -23,6 +23,8 @@ const workerIntervals: NodeJS.Timeout[] = [];
 interface DbScheduledRobot {
   id: string;
   robotMetaId: string;
+  schedule: StoredSchedule;
+  dueAt: Date;
   userId: string;
 }
 
@@ -85,7 +87,8 @@ async function claimDueDbSchedules(): Promise<DbScheduledRobot[]> {
 
       const schedule = robot.schedule;
       if (!schedule?.cronExpression || !schedule.nextRunAt) continue;
-      if (!isScheduledTime(schedule, new Date(schedule.nextRunAt), now)) {
+      const dueAt = new Date(schedule.nextRunAt);
+      if (!isScheduledTime(schedule, dueAt, now)) {
         await robot.update({
           schedule: { ...schedule, nextRunAt: nextRunForRobot(schedule, now), schedulerClaimedAt: undefined },
         }, { transaction });
@@ -96,14 +99,14 @@ async function claimDueDbSchedules(): Promise<DbScheduledRobot[]> {
         schedule: { ...schedule, schedulerClaimedAt: now },
       }, { transaction });
 
-      claimed.push({ id: robot.id, robotMetaId, userId: String(robot.userId) });
+      claimed.push({ id: robot.id, robotMetaId, userId: String(robot.userId), schedule, dueAt });
     }
 
     return claimed;
   });
 }
 
-async function finalizeSchedule(robotMetaId: string, executedAt: Date): Promise<void> {
+async function finalizeSchedule(robotMetaId: string, executedAt?: Date): Promise<void> {
   try {
     const robot = await Robot.findOne({ where: { 'recording_meta.id': robotMetaId }, attributes: ['id', 'schedule'] });
     if (!robot || !robot.schedule?.cronExpression || !robot.schedule?.timezone) return;
@@ -114,9 +117,9 @@ async function finalizeSchedule(robotMetaId: string, executedAt: Date): Promise<
       schedule: {
         ...robot.schedule,
         schedulerClaimedAt: undefined,
-        lastRunAt: executedAt,
+        lastRunAt: executedAt ?? robot.schedule.lastRunAt,
         nextRunAt,
-      } as any,
+      },
     });
 
     logger.log('info', `Updated robot ${robotMetaId} schedule - next run at: ${nextRunAt}`);
@@ -147,6 +150,11 @@ async function processDueSchedules(): Promise<void> {
 
     for (const robot of claimedRobots) {
       const executedAt = new Date();
+      if (!isScheduledTime(robot.schedule, robot.dueAt, executedAt)) {
+        await finalizeSchedule(robot.robotMetaId);
+        continue;
+      }
+
       let dispatched = false;
 
       try {

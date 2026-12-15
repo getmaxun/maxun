@@ -77,3 +77,11 @@ test('allows delayed polling inside the window but skips overdue jobs after it c
   assert.equal(isScheduledTime(schedule, utc('09:30'), utc('09:31')), true);
   assert.equal(isScheduledTime(schedule, utc('10:15'), utc('10:16')), false);
 });
+
+test('a claim can expire while another robot is being dispatched', () => {
+  const schedule = buildSchedule(input, utc('10:14'));
+  const due = schedule.nextRunAt;
+  assert.equal(isScheduledTime(schedule, due, new Date('2026-01-04T10:15:59Z')), true);
+  assert.equal(isScheduledTime(schedule, due, utc('10:16')), false);
+  assert.deepEqual(computeNextRun(schedule, utc('10:16')), new Date('2026-01-05T09:30Z'));
+});
