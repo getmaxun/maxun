@@ -180,7 +180,7 @@ export const destroyRemoteBrowser = async (id: string, userId: string): Promise<
 
         const sockets = await namespace.fetchSockets();
         for (const socket of sockets) {
-          socket.disconnect(true);
+          socket.disconnect(false);
         }
 
         namespace.removeAllListeners();

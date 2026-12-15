@@ -674,7 +674,13 @@ async function abortRun(runId: string, userId: string): Promise<void> {
     if (!aborted) return;
 
     if (hasData) await triggerIntegrationUpdates(runId, plainRun.robotMetaId);
-    try { serverIo.of(plainRun.browserId).emit('run-aborted', { runId, robotName, status: 'aborted', finishedAt }); } catch (_) {}
+    const completion = { runId, robotName, status: 'aborted', finishedAt };
+    try {
+      serverIo.of('/queued-run').to(`user-${userId}`).emit('run-completed', completion);
+      if (browser) serverIo.of(plainRun.browserId).emit('run-aborted', completion);
+    } catch (error) {
+      logger.log('warn', `Failed to notify clients of aborted run ${runId}: ${error}`);
+    }
 
     try {
       if (browser) await new Promise(resolve => setTimeout(resolve, 500));
