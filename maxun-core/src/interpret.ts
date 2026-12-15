@@ -3385,47 +3385,46 @@ export default class Interpreter extends EventEmitter {
               visitedSignatures.add(beforeSignature.firstItems);
             }
           
+            // Resolves once the page navigates or the list content changes. Pagers that
+            // swap content in place never navigate, so waiting for a navigation alone
+            // made every click look like a failure and the button got clicked again.
+            const waitForPageChange = async (timeout: number): Promise<boolean> => {
+              const deadline = Date.now() + timeout;
+              while (Date.now() < deadline) {
+                if (page.url() !== currentUrl) return true;
+                try {
+                  const signature = await captureContentSignature();
+                  if (signature.firstItems !== beforeSignature.firstItems ||
+                      signature.itemCount !== beforeSignature.itemCount) {
+                    return true;
+                  }
+                } catch {
+                  // The execution context is replaced while a navigation is in flight.
+                  return true;
+                }
+                await page.waitForTimeout(500);
+              }
+              return false;
+            };
+
             while (retryCount < MAX_RETRIES && !paginationSuccess) {
               try {
                 try {
-                  await Promise.all([
-                    page.waitForNavigation({ 
-                      waitUntil: 'networkidle',
-                      timeout: 15000 
-                    }).catch(e => {
-                      throw e; 
-                    }),
-                    page.locator(workingSelector).first().click()
-                  ]);
-                  debugLog("Navigation successful after regular click");
-                  await page.waitForTimeout(2000);
-                  paginationSuccess = true;
-                } catch (navError) {
-                  debugLog("Regular click with navigation failed, trying dispatch event with navigation");
-                  try {
-                    await Promise.all([
-                      page.waitForNavigation({ 
-                        waitUntil: 'networkidle',
-                        timeout: 15000 
-                      }).catch(e => {
-                        throw e; 
-                      }),
-                      page.locator(workingSelector).first().dispatchEvent('click')
-                    ]);
-                    debugLog("Navigation successful after dispatch event");
-                    await page.waitForTimeout(2000);
-                    paginationSuccess = true;
-                  } catch (dispatchNavError) {
-                    try {
-                      await page.locator(workingSelector).first().click();
-                      await page.waitForTimeout(2000);
-                    } catch (clickError) {
-                      await page.locator(workingSelector).first().dispatchEvent('click');
-                      await page.waitForTimeout(2000);
-                    }
-                  }
+                  await page.locator(workingSelector).first().click({ timeout: 15000 });
+                } catch (clickError) {
+                  debugLog("Regular click failed, trying dispatch event");
+                  await page.locator(workingSelector).first().dispatchEvent('click');
                 }
-                
+
+                // Only click a second time if the first click changed nothing,
+                // otherwise each extra click skips a page.
+                if (!(await waitForPageChange(15000))) {
+                  debugLog("Page did not change after click, trying dispatch event");
+                  await page.locator(workingSelector).first().dispatchEvent('click');
+                  await waitForPageChange(15000);
+                }
+                await page.waitForTimeout(2000);
+
                 await page.waitForLoadState(this.getNavigationWaitStrategy(), { timeout: 15000 }).catch(() => {});
                 
                 if (!paginationSuccess) {
