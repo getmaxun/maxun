@@ -3012,10 +3012,8 @@ export default class Interpreter extends EventEmitter {
           return;
         }
 
-        await this.waitForPageReady(page, [{
-          action: 'scrapeList',
-          args: [config]
-        } as any], [config.listSelector]);
+        await this.waitForPageReady(page, [], config.listSelector);
+        if (this.isAborted) return;
 
         const evaluationPromise = page.evaluate((cfg) => window.scrapeList(cfg), config);
         const timeoutPromise = new Promise<any[]>((_, reject) =>
@@ -3374,6 +3372,7 @@ export default class Interpreter extends EventEmitter {
                 return {
                   url: window.location.href,
                   itemCount: items.length,
+                  busy: !!items[0]?.closest('[aria-busy="true"]'),
                   firstItems: Array.from(items).slice(0, 3).map(el => el.textContent || '').join('|')
                 };
               }, config.listSelector);
@@ -3385,26 +3384,36 @@ export default class Interpreter extends EventEmitter {
               visitedSignatures.add(beforeSignature.firstItems);
             }
           
-            // Resolves once the page navigates or the list content changes. Pagers that
-            // swap content in place never navigate, so waiting for a navigation alone
-            // made every click look like a failure and the button got clicked again.
+            const requests = this.pageRequestCounters.get(page)!;
             const waitForPageChange = async (timeout: number): Promise<boolean> => {
               const deadline = Date.now() + timeout;
-              while (Date.now() < deadline) {
+              let previous = beforeSignature;
+              let stableSince = 0;
+              let changed = false;
+
+              while (Date.now() < deadline && !this.isAborted) {
                 if (page.url() !== currentUrl) return true;
-                try {
-                  const signature = await captureContentSignature();
-                  if (signature.firstItems !== beforeSignature.firstItems ||
-                      signature.itemCount !== beforeSignature.itemCount) {
-                    return true;
-                  }
-                } catch {
-                  // The execution context is replaced while a navigation is in flight.
+                const signature = await captureContentSignature().catch(() => null);
+                if (!signature) {
+                  // navigation can replace the execution context mid-read.
                   return true;
                 }
-                await page.waitForTimeout(500);
+
+                const sameRows = signature.firstItems === previous.firstItems &&
+                  signature.itemCount === previous.itemCount;
+                if (!sameRows) changed = true;
+                if (!sameRows || requests.pending || signature.busy || !signature.itemCount) {
+                  stableSince = 0;
+                } else if (changed) {
+                  if (!stableSince) stableSince = Date.now();
+                  if (Date.now() - stableSince >= 1000) return true;
+                }
+                previous = signature;
+                await page.waitForTimeout(250);
               }
-              return false;
+
+              // never repeat a click just because the list is still loading.
+              return changed || requests.pending > 0 || this.isAborted;
             };
 
             while (retryCount < MAX_RETRIES && !paginationSuccess) {
@@ -3416,14 +3425,12 @@ export default class Interpreter extends EventEmitter {
                   await page.locator(workingSelector).first().dispatchEvent('click');
                 }
 
-                // Only click a second time if the first click changed nothing,
-                // otherwise each extra click skips a page.
                 if (!(await waitForPageChange(15000))) {
                   debugLog("Page did not change after click, trying dispatch event");
                   await page.locator(workingSelector).first().dispatchEvent('click');
                   await waitForPageChange(15000);
                 }
-                await page.waitForTimeout(2000);
+                if (this.isAborted) return allResults;
 
                 await page.waitForLoadState(this.getNavigationWaitStrategy(), { timeout: 15000 }).catch(() => {});
                 
