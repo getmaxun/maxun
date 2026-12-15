@@ -3329,40 +3329,37 @@ export default class Interpreter extends EventEmitter {
             const sameRows = (a: typeof before, b: typeof before) =>
               a.itemCount === b.itemCount && a.firstItems === b.firstItems;
 
+            const next = page.locator(workingSelector).first();
+            if (await next.isDisabled()) return allResults;
+
+            // requests already in flight cannot have been started by this click.
+            const background = new Set(pending);
+            const isLoading = () => Array.from(pending).some(request => !background.has(request));
             const waitForPageChange = async () => {
               const start = Date.now();
               const retryAt = start + Interpreter.PAGE_READY_TIMEOUT_MS;
               const deadline = start + 45_000;
               let previous = before;
               let stableSince = 0;
-              let sawActivity = false;
 
               while (!this.isAborted && Date.now() < deadline) {
                 const current = await captureContentSignature().catch(() => null);
-                if (!current || pending.size || current.busy || !current.itemCount) {
-                  sawActivity = true;
+                if (!current || isLoading() || current.busy || !current.itemCount) {
                   stableSince = 0;
                 } else {
-                  // pushstate can change the url while the old rows are still visible.
-                  const changed = !sameRows(current, before) || current.documentStart !== before.documentStart;
-                  if (changed || current.url !== before.url) sawActivity = true;
-                  if (!changed) {
-                    stableSince = 0;
-                    if (!sawActivity && Date.now() >= retryAt) return 'unchanged' as const;
-                  } else if (!stableSince || !sameRows(current, previous) || current.url !== previous.url) {
+                  if (!stableSince || !sameRows(current, previous) || current.url !== previous.url) {
                     stableSince = Date.now();
                   } else if (Date.now() - stableSince >= 1000) {
-                    return current;
+                    if (!sameRows(current, before) || current.documentStart !== before.documentStart) return current;
+                    if (current.url === before.url && Date.now() >= retryAt) return 'unchanged' as const;
                   }
                   previous = current;
                 }
                 await page.waitForTimeout(250);
               }
-              return 'loading' as const;
+              return 'timeout' as const;
             };
 
-            const next = page.locator(workingSelector).first();
-            if (await next.isDisabled()) return allResults;
             try {
               await next.click({ timeout: 15000 });
             } catch (error) {
@@ -3370,11 +3367,20 @@ export default class Interpreter extends EventEmitter {
             }
 
             let after = await waitForPageChange();
-            if (after === 'unchanged' && !this.isAborted && !pending.size && await next.isEnabled()) {
+            if (after === 'unchanged' && !this.isAborted && await next.isEnabled() && !isLoading()) {
               await next.dispatchEvent('click');
               after = await waitForPageChange();
             }
-            if (typeof after === 'string') return allResults;
+            if (this.isAborted) return allResults;
+            if (after === 'timeout') {
+              this.log('Pagination incomplete: timed out waiting for the next page to settle', Level.WARN);
+              const current = await captureContentSignature().catch(() => null);
+              if (current?.itemCount && !current.busy && !sameRows(current, before)) {
+                await scrapeCurrentPage();
+              }
+              return allResults;
+            }
+            if (after === 'unchanged') return allResults;
 
             const newUrl = after.url !== currentUrl && !visitedUrls.has(after.url);
             const newRows = !visitedSignatures.has(after.firstItems) &&

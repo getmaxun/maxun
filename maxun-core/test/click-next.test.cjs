@@ -4,11 +4,16 @@ const { EventEmitter } = require('node:events');
 const { chromium } = require('playwright-core');
 const Interpreter = require('../build').default;
 
-async function checkPagination(t, { listSelector, delay = 4500, pushState = false, batched = true }) {
+async function checkPagination(t, { listSelector, delay = 4500, pushState = false, batched = true, background = false, retry = false }) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.route('https://pager.test/**', async (route) => {
+    if (route.request().url().endsWith('/poll')) return;
+    if (route.request().url().endsWith('/failed')) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      return route.abort();
+    }
     if (route.request().url().endsWith('/rows')) {
       await new Promise(resolve => setTimeout(resolve, delay));
       return route.fulfill({ contentType: 'text/html', body: '<li><span>e</span></li>' });
@@ -26,7 +31,12 @@ async function checkPagination(t, { listSelector, delay = 4500, pushState = fals
             host.attachShadow({ mode: 'open' }).append(list);
           }
           document.querySelector('button').onclick = async () => {
-            if (++window.clicks > 1) return;
+            window.clicks++;
+            if (${retry} && window.clicks === 1) {
+              await fetch('/failed').catch(() => {});
+              return;
+            }
+            if (window.clicks > ${retry ? 2 : 1}) return;
             if (${pushState}) history.pushState({}, '', '/second');
             const rows = '<li><span>b</span></li><li><span>c</span></li><li><span>d</span></li>';
             if (${batched}) list.innerHTML = rows;
@@ -51,13 +61,20 @@ async function checkPagination(t, { listSelector, delay = 4500, pushState = fals
   let output;
   const interpreter = new Interpreter({ workflow }, {
     maxRepeats: 1,
-    serializableCallback: data => { output = data; },
+    serializableCallback: async data => {
+      if (background && !output) {
+        const started = page.waitForRequest('**/poll');
+        await page.evaluate(() => { void fetch('/poll'); });
+        await started;
+      }
+      output = data;
+    },
     binaryCallback: () => {},
   });
   await interpreter.run(page);
   const rows = Object.values(output.scrapeList)[0];
   assert.deepEqual(rows.map(row => row.value), ['a', 'b', 'c', 'd', 'e']);
-  assert.equal(await page.evaluate(() => window.clicks), 1);
+  assert.equal(await page.evaluate(() => window.clicks), retry ? 2 : 1);
 }
 
 for (const selector of ['li', '/html/body/ul/li', 'div#host >> li']) {
@@ -88,4 +105,12 @@ test('only tracked requests can clear a pending fetch', () => {
   assert.equal(pending.size, 1);
   page.emit('requestfinished', xhr);
   assert.equal(pending.size, 0);
+});
+
+test('clicknext ignores a long poll already running before the click', { timeout: 30000 }, async (t) => {
+  await checkPagination(t, { listSelector: 'li', background: true, delay: 500 });
+});
+
+test('clicknext retries after a failed fetch leaves the rows unchanged', { timeout: 30000 }, async (t) => {
+  await checkPagination(t, { listSelector: 'li', retry: true, delay: 500 });
 });
