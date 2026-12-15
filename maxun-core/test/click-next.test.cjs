@@ -3,7 +3,7 @@ const test = require('node:test');
 const { chromium } = require('playwright-core');
 const Interpreter = require('../build').default;
 
-test('clicknext collects rows rendered in batches without clicking twice', { timeout: 30000 }, async (t) => {
+async function checkBatchedRows(t, listSelector) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -30,7 +30,7 @@ test('clicknext collects rows rendered in batches without clicking twice', { tim
   });
 
   const list = {
-    listSelector: 'li',
+    listSelector,
     fields: { value: { selector: 'span', attribute: 'innerText' } },
     limit: 5,
     pagination: { type: 'clickNext', selector: 'button' },
@@ -49,4 +49,10 @@ test('clicknext collects rows rendered in batches without clicking twice', { tim
   const rows = Object.values(output.scrapeList)[0];
   assert.deepEqual(rows.map(row => row.value), ['a', 'b', 'c', 'd', 'e']);
   assert.equal(await page.evaluate(() => window.clicks), 1);
-});
+}
+
+for (const selector of ['li', '/html/body/ul/li']) {
+  test(`clicknext collects batched rows with one click using ${selector}`, { timeout: 30000 }, async (t) => {
+    await checkBatchedRows(t, selector);
+  });
+}

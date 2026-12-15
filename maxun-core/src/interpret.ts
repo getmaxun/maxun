@@ -998,7 +998,7 @@ export default class Interpreter extends EventEmitter {
     const deadline = Date.now() + timeoutMs;
 
     const isXPathSelector = (sel: string): boolean =>
-      sel.startsWith('//') || sel.startsWith('./') || sel.includes('::') ||
+      sel.startsWith('/') || sel.startsWith('./') || sel.includes('::') ||
       sel.includes('contains(@') || sel.includes('@class=') || sel.includes('@id=');
 
     const countForSelector = async (sel: string): Promise<number> => {
@@ -3326,7 +3326,7 @@ export default class Interpreter extends EventEmitter {
             const captureContentSignature = async () => {
               return await page.evaluate((listSelector) => {
                 const isXPath = (selector: string) => {
-                  return selector.startsWith('//') || selector.startsWith('./') || selector.includes('::');
+                  return selector.startsWith('/') || selector.startsWith('./') || selector.includes('::');
                 };
                 
                 let items: NodeListOf<Element> | Element[] = [];
