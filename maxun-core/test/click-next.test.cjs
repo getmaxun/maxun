@@ -1,15 +1,16 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { EventEmitter } = require('node:events');
 const { chromium } = require('playwright-core');
 const Interpreter = require('../build').default;
 
-async function checkBatchedRows(t, listSelector) {
+async function checkPagination(t, { listSelector, delay = 4500, pushState = false, batched = true }) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.route('https://pager.test/**', async (route) => {
     if (route.request().url().endsWith('/rows')) {
-      await new Promise(resolve => setTimeout(resolve, 4500));
+      await new Promise(resolve => setTimeout(resolve, delay));
       return route.fulfill({ contentType: 'text/html', body: '<li><span>e</span></li>' });
     }
     return route.fulfill({
@@ -17,13 +18,21 @@ async function checkBatchedRows(t, listSelector) {
       body: `<ul><li><span>a</span></li></ul><button>next</button>
         <script>
           window.clicks = 0;
+          const list = document.querySelector('ul');
+          if (${listSelector.includes('>>')}) {
+            const host = document.createElement('div');
+            host.id = 'host';
+            list.replaceWith(host);
+            host.attachShadow({ mode: 'open' }).append(list);
+          }
           document.querySelector('button').onclick = async () => {
-            window.clicks++;
-            const list = document.querySelector('ul');
-            list.innerHTML = '<li><span>b</span></li><li><span>c</span></li><li><span>d</span></li>';
-            document.querySelector('button').remove();
+            if (++window.clicks > 1) return;
+            if (${pushState}) history.pushState({}, '', '/second');
+            const rows = '<li><span>b</span></li><li><span>c</span></li><li><span>d</span></li>';
+            if (${batched}) list.innerHTML = rows;
             const response = await fetch('/rows');
-            list.insertAdjacentHTML('beforeend', await response.text());
+            list.innerHTML = rows + await response.text();
+            document.querySelector('button').remove();
           };
         </script>`,
     });
@@ -51,8 +60,32 @@ async function checkBatchedRows(t, listSelector) {
   assert.equal(await page.evaluate(() => window.clicks), 1);
 }
 
-for (const selector of ['li', '/html/body/ul/li']) {
+for (const selector of ['li', '/html/body/ul/li', 'div#host >> li']) {
   test(`clicknext collects batched rows with one click using ${selector}`, { timeout: 30000 }, async (t) => {
-    await checkBatchedRows(t, selector);
+    await checkPagination(t, { listSelector: selector });
   });
 }
+
+test('clicknext waits for slow requests before reading or retrying', { concurrency: true }, async (t) => {
+  await Promise.all([false, true].map(pushState =>
+    t.test(pushState ? 'after pushstate' : 'at the same url', { timeout: 35000 }, async (t) => {
+      await checkPagination(t, { listSelector: 'li', delay: 20000, pushState, batched: false });
+    })
+  ));
+});
+
+test('only tracked requests can clear a pending fetch', () => {
+  const page = new EventEmitter();
+  const interpreter = new Interpreter({ workflow: [] });
+  const pending = interpreter.ensurePageListeners(page);
+  const fetch = { resourceType: () => 'fetch' };
+  const xhr = { resourceType: () => 'xhr' };
+  page.emit('request', fetch);
+  page.emit('requestfinished', xhr);
+  assert.equal(pending.size, 1);
+  page.emit('request', xhr);
+  page.emit('requestfailed', fetch);
+  assert.equal(pending.size, 1);
+  page.emit('requestfinished', xhr);
+  assert.equal(pending.size, 0);
+});
