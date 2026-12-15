@@ -3339,11 +3339,13 @@ export default class Interpreter extends EventEmitter {
               const start = Date.now();
               const retryAt = start + Interpreter.PAGE_READY_TIMEOUT_MS;
               const deadline = start + 45_000;
+              let listCleared = false;
               let previous = before;
               let stableSince = 0;
 
               while (!this.isAborted && Date.now() < deadline) {
                 const current = await captureContentSignature().catch(() => null);
+                if (before.itemCount > 0 && current?.itemCount === 0) listCleared = true;
                 if (!current || isLoading() || current.busy || !current.itemCount) {
                   stableSince = 0;
                 } else {
@@ -3351,7 +3353,7 @@ export default class Interpreter extends EventEmitter {
                     stableSince = Date.now();
                   } else if (Date.now() - stableSince >= 1000) {
                     if (!sameRows(current, before) || current.documentStart !== before.documentStart) return current;
-                    if (current.url === before.url && Date.now() >= retryAt) return 'unchanged' as const;
+                    if (!listCleared && current.url === before.url && Date.now() >= retryAt) return 'unchanged' as const;
                   }
                   previous = current;
                 }

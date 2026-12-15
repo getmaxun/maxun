@@ -4,7 +4,15 @@ const { EventEmitter } = require('node:events');
 const { chromium } = require('playwright-core');
 const Interpreter = require('../build').default;
 
-async function checkPagination(t, { listSelector, delay = 4500, pushState = false, batched = true, background = false, retry = false }) {
+async function checkPagination(t, {
+  listSelector,
+  delay = 4500,
+  pushState = false,
+  batched = true,
+  background = false,
+  retry = false,
+  temporaryEmpty = false,
+}) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -37,6 +45,13 @@ async function checkPagination(t, { listSelector, delay = 4500, pushState = fals
               return;
             }
             if (window.clicks > ${retry ? 2 : 1}) return;
+            if (${temporaryEmpty}) {
+              const original = list.innerHTML;
+              list.replaceChildren();
+              await new Promise(resolve => setTimeout(resolve, 1000));
+              list.innerHTML = original;
+              await new Promise(resolve => setTimeout(resolve, 16000));
+            }
             if (${pushState}) history.pushState({}, '', '/second');
             const rows = '<li><span>b</span></li><li><span>c</span></li><li><span>d</span></li>';
             if (${batched}) list.innerHTML = rows;
@@ -113,4 +128,8 @@ test('clicknext ignores a long poll already running before the click', { timeout
 
 test('clicknext retries after a failed fetch leaves the rows unchanged', { timeout: 30000 }, async (t) => {
   await checkPagination(t, { listSelector: 'li', retry: true, delay: 500 });
+});
+
+test('clicknext avoids a second click after a temporary empty list', { timeout: 35000 }, async (t) => {
+  await checkPagination(t, { listSelector: 'li', temporaryEmpty: true, delay: 0 });
 });
