@@ -9,6 +9,7 @@ export interface InterpreterSettings {
     maxRepeats: number;
     debug: boolean;
     formats?: string[];
+    jsonOptions?: { prompt?: string; schema?: Record<string, any> };
     params?: any;
 }
 

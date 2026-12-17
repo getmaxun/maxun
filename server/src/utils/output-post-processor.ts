@@ -3,6 +3,7 @@ import { parseMarkdown } from '../markdownify/markdown';
 import { DEFAULT_OUTPUT_FORMATS } from '../constants/output-formats';
 import { LLMConfig } from '../sdk/browserAgent';
 import { ScrapeOptions } from './scrapeOptions';
+import { JsonOptions, PageJsonJob, appendWarning } from './json-format';
 
 interface CategorizedOutput {
   crawl: Record<string, any>;
@@ -21,6 +22,8 @@ interface ProcessRobotOutputParams {
    * conversion; this is the fallback for results that do not carry one.
    */
   scrapeOptions?: ScrapeOptions;
+  /** Settings of the `json` format for this run (run override or the robot's). */
+  jsonOptions?: JsonOptions;
 }
 
 interface ProcessRobotOutputResult {
@@ -42,6 +45,7 @@ export async function processRobotOutputFormats(
     initialBinaryOutput,
     llmConfig,
     scrapeOptions,
+    jsonOptions,
   } = params;
   // Results of several crawl / search actions are combined, each scraped with
   // its own action's setting; the engine records it on the result.
@@ -64,6 +68,36 @@ export async function processRobotOutputFormats(
   if (robotType !== 'crawl' && robotType !== 'search') {
     return { categorizedOutput, binaryOutput };
   }
+
+  // One job per run: a prompt-only run infers its schema once and reuses it
+  // for every page.
+  const jsonJob = effectiveFormats.includes('json') && jsonOptions
+    ? new PageJsonJob(jsonOptions, llmConfig)
+    : null;
+  const addJson = async (row: any, markdownOptions: { onlyMainContent?: boolean }) => {
+    if (!effectiveFormats.includes('json')) return;
+    if (!jsonJob) {
+      row.json = null;
+      appendWarning(row, 'JSON extraction skipped: jsonOptions has no prompt or schema');
+      return;
+    }
+    let pageText: string = typeof row.markdown === 'string' ? row.markdown : '';
+    if (!pageText.trim() && row.html) {
+      try {
+        pageText = await parseMarkdown(row.html, row.metadata?.url, markdownOptions);
+      } catch (e: any) {
+        logger.log('warn', `Failed to convert page to markdown for JSON: ${e.message}`);
+      }
+    }
+    if (!pageText.trim() && typeof row.text === 'string') pageText = row.text;
+    const result = await jsonJob.extract({
+      markdown: pageText,
+      url: row.metadata?.url || row.url,
+      title: row.metadata?.title || undefined,
+    });
+    row.json = result.json;
+    appendWarning(row, result.warning);
+  };
 
   if (robotType === 'crawl' && Array.isArray((categorizedOutput.crawl as any)?.['Crawl Results'])) {
     const crawlResults: any[] = (categorizedOutput.crawl as any)['Crawl Results'];
@@ -96,6 +130,8 @@ export async function processRobotOutputFormats(
             }
           }
         }
+
+        await addJson(pageResult, markdownOptions);
 
         if (!effectiveFormats.includes('html') && markdownConversionSucceeded) {
           delete pageResult.html;
@@ -146,6 +182,8 @@ export async function processRobotOutputFormats(
               }
             }
           }
+
+          await addJson(result, markdownOptions);
 
           if (!effectiveFormats.includes('html') && markdownConversionSucceeded) {
             delete result.html;

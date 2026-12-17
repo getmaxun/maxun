@@ -19,10 +19,10 @@ export interface LlmConfigValidationError {
 }
 
 /**
- * True when the requested output formats include `summary`
+ * True when the requested output formats include `summary` or `json`
  */
 export function formatsRequireLlm(formats: unknown): boolean {
-  return Array.isArray(formats) && formats.includes('summary' as OutputFormats);
+  return Array.isArray(formats) && (formats.includes('summary' as OutputFormats) || formats.includes('json' as OutputFormats));
 }
 
 const asTrimmedString = (value: unknown): string =>

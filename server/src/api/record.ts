@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import { JsonOptions, effectiveJsonOptions, extractScrapeJson, llmConfigFromRecordingMeta, llmFormatsReason, normalizeFormatEntries, readScrapeJson, resolveRobotJsonOptions } from '../utils/json-format';
+import { validateRequiredLlmConfig, readLlmConfig } from '../utils/llm-config-validation';
 import { requireAPIKey } from "../middlewares/api";
 import Robot from "../models/Robot";
 import Run from "../models/Run";
@@ -391,6 +393,8 @@ function formatRunResponse(run: any) {
             rawHtml: undefined as string | undefined,
             links: [] as string[],
             summary: null as string | null,
+            json: null as Record<string, any> | null,
+            warning: null as string | null,
             promptResult: null as any
         },
         screenshots: [] as any[],
@@ -428,6 +432,12 @@ function formatRunResponse(run: any) {
 
     if (output.summary && Array.isArray(output.summary) && output.summary.length > 0) {
         formattedRun.data.summary = output.summary[0]?.content || null;
+    }
+
+    const jsonOutput = readScrapeJson(output);
+    if (jsonOutput) {
+        formattedRun.data.json = jsonOutput.json;
+        formattedRun.data.warning = jsonOutput.warning;
     }
 
     if (output.promptResult && Array.isArray(output.promptResult)) {
@@ -536,7 +546,7 @@ router.get("/robots/:id/runs/:runId", requireAPIKey, async (req: Request, res: R
     }
 });
 
-async function createWorkflowAndStoreMetadata(id: string, userId: string, runSource: 'api' | 'sdk' | 'mcp' | 'cli', requestedFormats?: OutputFormats[], promptInstructions?: string) {
+async function createWorkflowAndStoreMetadata(id: string, userId: string, runSource: 'api' | 'sdk' | 'mcp' | 'cli', requestedFormats?: OutputFormats[], promptInstructions?: string, jsonOptions?: JsonOptions) {
     try {
         const recording = await Robot.findOne({
             where: {
@@ -580,7 +590,7 @@ async function createWorkflowAndStoreMetadata(id: string, userId: string, runSou
             startedAt: new Date().toLocaleString(),
             finishedAt: '',
             browserId,
-            interpreterSettings: { maxConcurrency: 1, maxRepeats: 1, debug: true, formats: requestedFormats, promptInstructions, ...(isDocRobot && { robotType }) },
+            interpreterSettings: { maxConcurrency: 1, maxRepeats: 1, debug: true, formats: requestedFormats, promptInstructions, ...(jsonOptions && { jsonOptions }), ...(isDocRobot && { robotType }) },
             log: '',
             runId,
             runByUserId: userId,
@@ -786,8 +796,8 @@ async function executeRun(id: string, userId: string) {
             let formats = rawFormats && rawFormats.length > 0 ? rawFormats : ['markdown'];
 
             if (requestedFormats && Array.isArray(requestedFormats) && requestedFormats.length > 0) {
-                formats = requestedFormats.filter((f): f is 'text' | 'markdown' | 'html' | 'rawHtml' | 'links' | 'screenshot-visible' | 'screenshot-fullpage' | 'summary' =>
-                    ['text', 'markdown', 'html', 'rawHtml', 'links', 'screenshot-visible', 'screenshot-fullpage', 'summary'].includes(f)
+                formats = requestedFormats.filter((f): f is 'text' | 'markdown' | 'html' | 'rawHtml' | 'links' | 'screenshot-visible' | 'screenshot-fullpage' | 'summary' | 'json' =>
+                    ['text', 'markdown', 'html', 'rawHtml', 'links', 'screenshot-visible', 'screenshot-fullpage', 'summary', 'json'].includes(f)
                 );
             }
 
@@ -866,7 +876,7 @@ async function executeRun(id: string, userId: string) {
                     }
                 }
 
-                if (formats.includes('markdown') || formats.includes('summary')) {
+                if (formats.includes('markdown') || formats.includes('summary') || formats.includes('json')) {
                     try {
                         const markdownPromise = convertPageToMarkdown(url, currentPage, scrapeOptions);
                         const timeoutPromise = new Promise<never>((_, reject) => {
@@ -903,6 +913,28 @@ async function executeRun(id: string, userId: string) {
                     } catch (error: any) {
                         logger.log('warn', `Summary generation failed for API run ${plainRun.runId}: ${error.message}`);
                     }
+                }
+
+                if (formats.includes('json')) {
+                  try {
+                    if (!markdown) {
+                      markdown = await Promise.race([
+                        convertPageToMarkdown(url, currentPage, scrapeOptions),
+                        new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Markdown timed out`)), SCRAPE_TIMEOUT))
+                      ]);
+                    }
+                  } catch (error: any) {
+                    logger.log('warn', `Markdown capture for JSON failed for run ${plainRun.runId}: ${error.message}`);
+                  }
+                  if (markdown && markdown.trim().length > 0) {
+                    // Failures give json null and a warning; the run keeps its other formats.
+                    serializableOutput.json = await extractScrapeJson(
+                      markdown,
+                      effectiveJsonOptions(recording.recording_meta, (plainRun.interpreterSettings as any)?.jsonOptions),
+                      llmConfigFromRecordingMeta(recording.recording_meta, safeDecrypt),
+                      { url }
+                    );
+                  }
                 }
 
                 if (formats.includes('html')) {
@@ -1040,6 +1072,10 @@ async function executeRun(id: string, userId: string) {
                 if (serializableOutput.markdown) webhookPayload.markdown = markdown;
                 if (serializableOutput.html) webhookPayload.html = html;
                 if (serializableOutput.summary) webhookPayload.summary = serializableOutput.summary[0]?.content || '';
+                if (Array.isArray(serializableOutput.json)) {
+                  webhookPayload.json = serializableOutput.json[0]?.content ?? null;
+                  if (serializableOutput.json[0]?.warning) webhookPayload.warning = serializableOutput.json[0].warning;
+                }
                 if (uploadedBinaryOutput['screenshot-visible']) webhookPayload.screenshot_visible = uploadedBinaryOutput['screenshot-visible'];
                 if (uploadedBinaryOutput['screenshot-fullpage']) webhookPayload.screenshot_fullpage = uploadedBinaryOutput['screenshot-fullpage'];
 
@@ -1183,6 +1219,7 @@ async function executeRun(id: string, userId: string) {
                     robotType,
                     scrapeOptions: getRobotScrapeOptions(recording),
                     outputFormats,
+                    jsonOptions: effectiveJsonOptions(recording.recording_meta, (plainRun.interpreterSettings as any)?.jsonOptions),
                     categorizedOutput: {
                         crawl: categorizedOutput.crawl as Record<string, any>,
                         search: categorizedOutput.search as Record<string, any>,
@@ -1458,9 +1495,45 @@ async function executeRun(id: string, userId: string) {
     }
 }
 
-export async function handleRunRecording(id: string, userId: string, runSource: 'api' | 'sdk' | 'mcp' | 'cli' = 'api', requestedFormats?: OutputFormats[], promptInstructions?: string) {
+/**
+ * Run-start overrides of the `json` format. `formats` may hold the object form
+ * `{ type: "json", prompt, schema }`; `jsonOptions` replaces the robot's
+ * settings for this run only. A format list asking for json needs settings
+ * from the request or the robot. Formats that do not touch json pass through
+ * unchanged.
+ */
+export async function resolveRunJsonOverride(
+    robotMetaId: string,
+    formatsInput: unknown,
+    jsonOptionsInput: unknown
+): Promise<{ ok: true; formats: OutputFormats[] | undefined; jsonOptions?: JsonOptions } | { ok: false; error: string }> {
+    const normalized = normalizeFormatEntries(formatsInput, jsonOptionsInput);
+    if (!normalized.ok) return { ok: false, error: normalized.error };
+    const formats = normalized.value.formats as OutputFormats[] | undefined;
+    const rawJsonOptions = normalized.value.jsonOptions;
+    const wantsJson = Array.isArray(formats) && formats.includes('json' as OutputFormats);
+    if (!wantsJson && (rawJsonOptions === undefined || rawJsonOptions === null)) {
+        return { ok: true, formats };
+    }
+
+    const robot = await Robot.findOne({ where: { 'recording_meta.id': robotMetaId }, raw: true });
+    const meta: any = robot?.recording_meta || {};
+    const effectiveFormats = Array.isArray(formats) && formats.length > 0 ? formats : (meta.formats || []);
+    const resolved = resolveRobotJsonOptions(effectiveFormats, rawJsonOptions, meta.jsonOptions);
+    if (!resolved.ok) return { ok: false, error: resolved.error };
+    if (resolved.value && (wantsJson || (effectiveFormats as unknown[]).includes('json'))) {
+        const llmError = validateRequiredLlmConfig(readLlmConfig(meta), llmFormatsReason(['json']), {
+            provider: 'promptLlmProvider',
+            apiKey: 'promptLlmApiKey',
+        });
+        if (llmError) return { ok: false, error: `${llmError.error}: ${llmError.details}` };
+    }
+    return { ok: true, formats, ...(resolved.value ? { jsonOptions: resolved.value } : {}) };
+}
+
+export async function handleRunRecording(id: string, userId: string, runSource: 'api' | 'sdk' | 'mcp' | 'cli' = 'api', requestedFormats?: OutputFormats[], promptInstructions?: string, jsonOptions?: JsonOptions) {
     try {
-        const result = await createWorkflowAndStoreMetadata(id, userId, runSource, requestedFormats, promptInstructions);
+        const result = await createWorkflowAndStoreMetadata(id, userId, runSource, requestedFormats, promptInstructions, jsonOptions);
         const { runId: newRunId, isDocRobot } = result as any;
 
         if (!newRunId || !userId) {
@@ -1532,10 +1605,14 @@ async function waitForRunCompletion(runId: string, interval: number = 2000) {
  *                 type: array
  *                 items:
  *                   type: string
- *                   enum: [markdown, html]
- *                 description: Optional override formats for this run.
+ *                   enum: [markdown, html, rawHtml, text, links, summary, json, screenshot-visible, screenshot-fullpage]
+ *                 description: Optional override formats for this run. The json format may also be given as an object { type: "json", prompt, schema }.
+ *               jsonOptions:
+ *                 type: object
+ *                 description: Settings of the json format for this run only ({ prompt?, schema? }; prompt up to 5000 characters, schema a JSON Schema object). Replaces the robot's stored settings.
  *           example:
- *             formats: ['markdown','html','rawHtml','text','links','summary','screenshot-visible','screenshot-fullpage']
+ *             formats: ['markdown','html','rawHtml','text','links','summary','json','screenshot-visible','screenshot-fullpage']
+ *             jsonOptions: { prompt: 'Extract the product name and price' }
  *     responses:
  *       200:
  *         description: Robot run started successfully.
@@ -1595,10 +1672,14 @@ router.post("/robots/:id/runs", requireAPIKey, async (req: AuthenticatedRequest,
             return res.status(401).json({ ok: false, error: 'Unauthorized' });
         }
 
-        const requestedFormats = req.body?.formats as OutputFormats[] | undefined;
+        const runJson = await resolveRunJsonOverride(req.params.id, req.body?.formats, req.body?.jsonOptions);
+        if (!runJson.ok) {
+            return res.status(400).json({ statusCode: 400, messageCode: 'error', message: runJson.error });
+        }
+        const requestedFormats = runJson.formats;
         const promptInstructions = req.body?.promptInstructions;
         const runSource = req.headers['x-run-source'] === 'mcp' ? 'mcp' : 'api';
-        const runId = await handleRunRecording(req.params.id, req.user.id, runSource, requestedFormats, promptInstructions);
+        const runId = await handleRunRecording(req.params.id, req.user.id, runSource, requestedFormats, promptInstructions, runJson.jsonOptions);
 
         if (!runId) {
             throw new Error('Run ID is undefined');

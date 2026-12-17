@@ -9,6 +9,8 @@ interface InterpreterSettings {
   debug: boolean;
   formats?: OutputFormats[];
   promptInstructions?: string;
+  /** Run-only settings of the `json` format (replace the robot's). */
+  jsonOptions?: { prompt?: string; schema?: Record<string, any> };
 }
 
 interface RunAttributes {
