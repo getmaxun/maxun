@@ -1,6 +1,6 @@
 /**
- * Settings for the "json" output format (LLM extraction): a prompt and/or a
- * JSON Schema describing what to pull out of each page. Stored with the robot
+ * Settings for the "json" output format (LLM extraction): a JSON Schema
+ * describing what to pull out of each page. Stored with the robot
  * as `recording_meta.jsonOptions` and extracted with the robot's LLM settings.
  *
  * The schema checks below mirror the server-side validator
@@ -24,13 +24,11 @@ export interface JsonSchema {
 }
 
 export interface JsonOptions {
-  prompt?: string;
-  schema?: JsonSchema;
+  schema: JsonSchema;
 }
 
 /** Limits mirrored from the server-side validator. */
 export const JSON_OPTION_LIMITS = {
-  promptMaxChars: 5000,
   schemaMaxBytes: 32 * 1024,
   schemaMaxDepth: 6,
   schemaMaxProperties: 200,
@@ -169,28 +167,20 @@ export const parseJsonSchema = (
 
 /** Editable form state; the schema is kept as text so it can be typed freely. */
 export interface JsonOptionsForm {
-  prompt: string;
   schemaText: string;
 }
 
-export const EMPTY_JSON_OPTIONS_FORM: JsonOptionsForm = { prompt: '', schemaText: '' };
+export const EMPTY_JSON_OPTIONS_FORM: JsonOptionsForm = { schemaText: '' };
 
 /** Builds form state from stored options (edit page). Invalid values are ignored. */
 export const jsonOptionsToForm = (options?: JsonOptions | null): JsonOptionsForm => {
   if (!isPlainObject(options)) return { ...EMPTY_JSON_OPTIONS_FORM };
   return {
-    prompt: typeof options.prompt === 'string' ? options.prompt : '',
     schemaText: isPlainObject(options.schema)
       ? JSON.stringify(options.schema, null, 2)
       : typeof options.schema === 'string' ? options.schema : '',
   };
 };
-
-/** Problem with the prompt field, or '' when it is fine. */
-export const jsonPromptError = (prompt: string): string =>
-  prompt.length > JSON_OPTION_LIMITS.promptMaxChars
-    ? `The prompt must be at most ${JSON_OPTION_LIMITS.promptMaxChars.toLocaleString()} characters.`
-    : '';
 
 /** Problem with the schema text, or '' when it is empty or valid. */
 export const jsonSchemaTextError = (schemaText: string): string => {
@@ -209,21 +199,12 @@ export const buildJsonOptions = (
   formats: readonly string[]
 ): { options?: JsonOptions; error?: string } => {
   if (!formats.includes('json')) return {};
-  const prompt = form.prompt.trim();
-  const promptError = jsonPromptError(prompt);
-  if (promptError) return { error: `JSON format: ${promptError}` };
-
-  const options: JsonOptions = {};
-  if (prompt) options.prompt = prompt;
-  if (form.schemaText.trim()) {
-    const parsed = parseJsonSchema(form.schemaText);
-    if (!parsed.ok) return { error: `JSON format: ${parsed.error}` };
-    options.schema = parsed.schema;
+  if (!form.schemaText.trim()) {
+    return { error: 'JSON format: add a JSON Schema describing what to extract.' };
   }
-  if (!options.prompt && !options.schema) {
-    return { error: 'JSON format: describe what to extract with a prompt, a schema, or both.' };
-  }
-  return { options };
+  const parsed = parseJsonSchema(form.schemaText);
+  if (!parsed.ok) return { error: `JSON format: ${parsed.error}` };
+  return { options: { schema: parsed.schema } };
 };
 
 /** A row of the "Build from fields" helper. */

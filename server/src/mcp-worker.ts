@@ -18,8 +18,7 @@ const OUTPUT_FORMATS = ['markdown', 'html', 'rawHtml', 'text', 'links', 'summary
 
 /** Settings of the "json" format: what to extract from each page. */
 const JSON_OPTIONS = z.object({
-  prompt: z.string().max(5000).optional().describe("What to extract, e.g. 'the product name, price and availability'"),
-  schema: z.record(z.any()).optional().describe("JSON Schema (top-level object) the extracted data must follow"),
+  schema: z.record(z.any()).describe("JSON Schema (top-level object) the extracted data must follow"),
 }).strict();
 type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
@@ -264,7 +263,7 @@ class MaxunMCPWorker {
       {
         url: z.string().url().describe("The page to scrape"),
         formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats (default ["markdown"]). "summary" and "json" need an LLM configured; "json" also needs json_options.'),
-        json_options: JSON_OPTIONS.optional().describe('Settings of the "json" format: a prompt and/or a JSON Schema'),
+        json_options: JSON_OPTIONS.optional().describe('Settings of the "json" format: a JSON Schema'),
         smart_queries: z.string().optional().describe("Questions to answer from the page content, e.g. 'What is the price of the Pro plan?'. Needs an LLM configured."),
         robot_name: z.string().optional().describe("Name for the robot that is saved for this scrape. Defaults to one derived from the URL."),
         scrape_options: SCRAPE_OPTIONS.optional().describe("Page options: waits, timeout, include/exclude selectors, headers, cookies, mobile, ad blocking"),

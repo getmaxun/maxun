@@ -1497,7 +1497,7 @@ async function executeRun(id: string, userId: string) {
 
 /**
  * Run-start overrides of the `json` format. `formats` may hold the object form
- * `{ type: "json", prompt, schema }`; `jsonOptions` replaces the robot's
+ * `{ type: "json", schema }`; `jsonOptions` replaces the robot's
  * settings for this run only. A format list asking for json needs settings
  * from the request or the robot. Formats that do not touch json pass through
  * unchanged.
@@ -1606,13 +1606,13 @@ async function waitForRunCompletion(runId: string, interval: number = 2000) {
  *                 items:
  *                   type: string
  *                   enum: [markdown, html, rawHtml, text, links, summary, json, screenshot-visible, screenshot-fullpage]
- *                 description: Optional override formats for this run. The json format may also be given as an object { type: "json", prompt, schema }.
+ *                 description: Optional override formats for this run. The json format may also be given as an object { type: "json", schema }.
  *               jsonOptions:
  *                 type: object
- *                 description: Settings of the json format for this run only ({ prompt?, schema? }; prompt up to 5000 characters, schema a JSON Schema object). Replaces the robot's stored settings.
+ *                 description: Settings of the json format for this run only ({ schema }; schema is a required JSON Schema object; prompt is not supported, use AI mode for prompt-based extraction). Replaces the robot's stored settings.
  *           example:
  *             formats: ['markdown','html','rawHtml','text','links','summary','json','screenshot-visible','screenshot-fullpage']
- *             jsonOptions: { prompt: 'Extract the product name and price' }
+ *             jsonOptions: { schema: { type: 'object', properties: { name: { type: 'string' }, price: { type: 'number' } } } }
  *     responses:
  *       200:
  *         description: Robot run started successfully.

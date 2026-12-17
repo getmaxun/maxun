@@ -2,18 +2,16 @@
  * The `json` output format: structured data extracted by the robot's LLM from
  * each scraped page (scrape robots, crawl pages, search results in scrape mode).
  *
- * - Settings live in `jsonOptions: { prompt?, schema? }`. A list of formats may
- *   also carry the object form `{ type: "json", prompt?, schema? }`; it is
+ * - Settings live in `jsonOptions: { schema }`. A list of formats may
+ *   also carry the object form `{ type: "json", schema }`; it is
  *   turned into the string "json" plus `jsonOptions` before validation and is
  *   never stored.
  * - The page markdown is sent to the LLM configured on the robot (the same
  *   `promptLlm*` / `llm*` settings and providers as the summary format and
  *   document extraction: anthropic, openai-compatible or ollama).
- * - With a JSON Schema, the schema tells the model what to return and the
- *   answer is coerced and checked against it.
- * - With a prompt only, a field schema is inferred once per run (from the
- *   prompt and the first page with content) and reused for every page, so a
- *   crawl returns the same keys on every page.
+ * - The JSON Schema (required) tells the model what to return and the
+ *   answer is coerced and checked against it. Prompt-driven extraction is
+ *   AI mode's job; `prompt` is rejected here.
  * - A failure gives `json: null` and a `warning`; the page itself is still
  *   delivered.
  */
@@ -22,17 +20,15 @@ import { JsonSchema, parseUserJsonSchema, validateAgainstSchema } from './extrac
 import type { LLMConfig } from '../sdk/browserAgent';
 
 export interface JsonOptions {
-  prompt?: string;
-  schema?: JsonSchema;
+  schema: JsonSchema;
 }
 
-export const JSON_OPTION_KEYS = ['prompt', 'schema'] as const;
-export const JSON_PROMPT_MAX_CHARS = 5000;
+export const JSON_OPTION_KEYS = ['schema'] as const;
+export const JSON_PROMPT_UNSUPPORTED = 'prompt is not supported; use AI mode for prompt-based extraction';
 /** Page text sent to the model. */
 export const PAGE_JSON_MAX_INPUT_CHARS = 40_000;
 /** Results larger than this (serialized) become null with a warning. */
 export const PAGE_JSON_MAX_RESULT_BYTES = 256 * 1024;
-const SCHEMA_SAMPLE_CHARS = 16_000;
 
 export type JsonValidation<T> =
   | { ok: true; value: T }
@@ -44,69 +40,64 @@ const isPlainObject = (value: unknown): value is Record<string, any> =>
 const fail = (error: string, field?: string): { ok: false; error: string; field?: string } => ({ ok: false, error, field });
 
 /**
- * Validates the content of a `jsonOptions` object (keys, prompt length,
- * schema subset) without looking at the format list. `undefined` / `null`
+ * Validates the content of a `jsonOptions` object (keys, schema subset) without looking at the format list. `undefined` / `null`
  * give `value: undefined`.
  */
 export function validateJsonOptionsShape(
   value: unknown,
-  options: { field?: string; unknownKeys?: 'reject' | 'strip' } = {},
+  options: { field?: string; unknownKeys?: 'reject' | 'strip'; ignorePrompt?: boolean } = {},
 ): JsonValidation<JsonOptions | undefined> {
   const field = options.field || 'jsonOptions';
   if (value === undefined || value === null) return { ok: true, value: undefined };
-  if (!isPlainObject(value)) return fail(`${field} must be an object with a prompt and/or a schema`, field);
+  if (!isPlainObject(value)) return fail(`${field} must be an object with a schema`, field);
+  // Request input always gets a clear error; stored settings (ignorePrompt) drop it.
+  if ('prompt' in value && !options.ignorePrompt) return fail(`${field}.${JSON_PROMPT_UNSUPPORTED}`, `${field}.prompt`);
 
-  const unknown = Object.keys(value).filter((key) => !(JSON_OPTION_KEYS as readonly string[]).includes(key));
+  const unknown = Object.keys(value).filter((key) => key !== 'prompt' && !(JSON_OPTION_KEYS as readonly string[]).includes(key));
   if (unknown.length && options.unknownKeys !== 'strip') {
     return fail(`Unknown ${field} key(s): ${unknown.join(', ')}. Allowed: ${JSON_OPTION_KEYS.join(', ')}`, field);
   }
 
-  const out: JsonOptions = {};
-  const prompt = value.prompt;
-  if (prompt !== undefined && prompt !== null) {
-    if (typeof prompt !== 'string') return fail(`${field}.prompt must be a string`, `${field}.prompt`);
-    if (prompt.length > JSON_PROMPT_MAX_CHARS) {
-      return fail(`${field}.prompt must be at most ${JSON_PROMPT_MAX_CHARS} characters`, `${field}.prompt`);
-    }
-    if (prompt.trim()) out.prompt = prompt.trim();
-  }
-
   const schema = value.schema;
-  if (schema !== undefined && schema !== null && schema !== '') {
-    const parsed = parseUserJsonSchema(schema, { root: 'object', field: `${field}.schema` });
-    if (!parsed.ok) return fail(parsed.error, `${field}.schema`);
-    out.schema = parsed.schema;
-  }
-
-  if (!out.prompt && !out.schema) return fail(`${field}.prompt or ${field}.schema is required`, field);
-  return { ok: true, value: out };
+  if (schema === undefined || schema === null || schema === '') return fail(`${field}.schema is required`, `${field}.schema`);
+  const parsed = parseUserJsonSchema(schema, { root: 'object', field: `${field}.schema` });
+  if (!parsed.ok) return fail(parsed.error, `${field}.schema`);
+  return { ok: true, value: { schema: parsed.schema } };
 }
+
+/** The error for a `prompt` in request input, also when the options would otherwise be dropped. */
+const promptError = (value: unknown, field: string, ignorePrompt?: boolean) =>
+  !ignorePrompt && isPlainObject(value) && 'prompt' in value
+    ? fail(`${field}.${JSON_PROMPT_UNSUPPORTED}`, `${field}.prompt`)
+    : null;
 
 /**
  * Validates `jsonOptions` together with its format list:
- * - formats include "json" → a prompt or a schema is required;
+ * - formats include "json" → a schema is required;
  * - jsonOptions without "json" → rejected (`reject`) or dropped (`strip`).
  */
 export function validateJsonOptions(
   value: unknown,
   formats: readonly unknown[] | undefined | null,
-  options: { field?: string; formatsField?: string; unknownKeys?: 'reject' | 'strip' } = {},
+  options: { field?: string; formatsField?: string; unknownKeys?: 'reject' | 'strip'; ignorePrompt?: boolean } = {},
 ): JsonValidation<JsonOptions | undefined> {
   const field = options.field || 'jsonOptions';
   const formatsField = options.formatsField || 'formats';
   const wantsJson = Array.isArray(formats) && formats.includes('json');
   const absent = value === undefined || value === null;
+  const rejected = promptError(value, field, options.ignorePrompt);
+  if (rejected) return rejected;
 
   if (!wantsJson) {
     if (absent || options.unknownKeys === 'strip') return { ok: true, value: undefined };
     return fail(`${field} is only accepted when ${formatsField} includes "json"`, field);
   }
-  if (absent) return fail(`${field}.prompt or ${field}.schema is required when ${formatsField} includes "json"`, field);
+  if (absent) return fail(`${field}.schema is required when ${formatsField} includes "json"`, field);
   return validateJsonOptionsShape(value, options);
 }
 
 /**
- * Turns the object form `{ type: "json", prompt?, schema? }` in a format list
+ * Turns the object form `{ type: "json", schema }` in a format list
  * into the string "json" plus `jsonOptions`. Giving both forms is an error.
  */
 export function normalizeFormatEntries(
@@ -124,8 +115,9 @@ export function normalizeFormatEntries(
     const entry = formats[i];
     if (!isPlainObject(entry)) { out.push(entry); continue; }
     if (entry.type !== 'json') {
-      return fail(`${formatsField}[${i}]: only the json format can be given as an object ({ "type": "json", "prompt": ..., "schema": ... })`, formatsField);
+      return fail(`${formatsField}[${i}]: only the json format can be given as an object ({ "type": "json", "schema": ... })`, formatsField);
     }
+    if ('prompt' in entry) return fail(`${formatsField}[${i}].${JSON_PROMPT_UNSUPPORTED}`, formatsField);
     const unknown = Object.keys(entry).filter((key) => key !== 'type' && !(JSON_OPTION_KEYS as readonly string[]).includes(key));
     if (unknown.length) {
       return fail(`Unknown ${formatsField}[${i}] key(s): ${unknown.join(', ')}. Allowed: type, ${JSON_OPTION_KEYS.join(', ')}`, formatsField);
@@ -146,14 +138,14 @@ export function normalizeFormatEntries(
  * re-checked on read so a malformed value cannot break a run.
  */
 export function storedJsonOptions(recordingMeta: any): JsonOptions | undefined {
-  const checked = validateJsonOptionsShape(recordingMeta?.jsonOptions, { unknownKeys: 'strip' });
+  const checked = validateJsonOptionsShape(recordingMeta?.jsonOptions, { unknownKeys: 'strip', ignorePrompt: true });
   return checked.ok ? checked.value : undefined;
 }
 
 /** A run's json settings: the run override when valid, else the robot's. */
 export function effectiveJsonOptions(recordingMeta: any, runOverride?: unknown): JsonOptions | undefined {
   if (runOverride !== undefined && runOverride !== null) {
-    const checked = validateJsonOptionsShape(runOverride, { unknownKeys: 'strip' });
+    const checked = validateJsonOptionsShape(runOverride, { unknownKeys: 'strip', ignorePrompt: true });
     if (checked.ok && checked.value) return checked.value;
   }
   return storedJsonOptions(recordingMeta);
@@ -173,7 +165,6 @@ export interface PageJsonResult {
 /** The model calls, injectable for tests. Defaults use DocumentInterpreter. */
 export interface PageJsonLlm {
   callStructuredJson(systemPrompt: string, userPrompt: string, llmConfig?: LLMConfig): Promise<{ payload: any; provider?: string; truncated?: boolean }>;
-  generateExtractionSchema(prompt: string, sampleText: string, llmConfig?: LLMConfig): Promise<Record<string, any>>;
 }
 
 const defaultLlm = (): PageJsonLlm => {
@@ -181,7 +172,6 @@ const defaultLlm = (): PageJsonLlm => {
   const { DocumentInterpreter } = require('../workflow-management/classes/DocumentInterpreter');
   return {
     callStructuredJson: (s, u, c) => DocumentInterpreter.callStructuredJson(s, u, c),
-    generateExtractionSchema: (p, t, c) => DocumentInterpreter.generateExtractionSchema(p, t, c),
   };
 };
 
@@ -195,22 +185,10 @@ const SYSTEM_PROMPT = [
 const pageHeader = (url?: string, title?: string): string =>
   [url ? `URL: ${url}` : '', title ? `Title: ${title}` : ''].filter(Boolean).join('\n');
 
-function buildUserPrompt(
-  content: string,
-  jsonOptions: JsonOptions,
-  extractionSchema: Record<string, any> | undefined,
-): string {
+function buildUserPrompt(content: string, jsonOptions: JsonOptions): string {
   const parts: string[] = [];
-  parts.push(`Extraction goal: ${jsonOptions.prompt || 'Extract the data described by the JSON Schema.'}`);
-  if (jsonOptions.schema) {
-    parts.push('', 'Return a JSON object that matches this JSON Schema:', JSON.stringify(jsonOptions.schema));
-  } else if (extractionSchema && Object.keys(extractionSchema).length) {
-    parts.push(
-      '',
-      `Return a JSON object with exactly these keys: ${Object.keys(extractionSchema).join(', ')}.`,
-      `Field definitions: ${JSON.stringify(extractionSchema)}`,
-    );
-  }
+  parts.push('Extract the data described by the JSON Schema.');
+  parts.push('', 'Return a JSON object that matches this JSON Schema:', JSON.stringify(jsonOptions.schema));
   parts.push('', '<page_content>', content, '</page_content>');
   return parts.join('\n');
 }
@@ -232,11 +210,9 @@ export function appendWarning(row: Record<string, any>, warning?: string): void 
 }
 
 /**
- * JSON extraction for one run: holds the json settings, the LLM config and
- * the schema inferred once for prompt-only runs.
+ * JSON extraction for one run: holds the json settings and the LLM config.
  */
 export class PageJsonJob {
-  private schemaPromise: Promise<Record<string, any>> | null = null;
   private readonly llm: PageJsonLlm;
 
   constructor(
@@ -245,19 +221,6 @@ export class PageJsonJob {
     llm?: PageJsonLlm,
   ) {
     this.llm = llm || defaultLlm();
-  }
-
-  /** Inferred field schema for a prompt-only run, computed once and reused. */
-  schemaFor(sampleText: string): Promise<Record<string, any>> | undefined {
-    if (this.jsonOptions.schema || !this.jsonOptions.prompt) return undefined;
-    if (!this.schemaPromise) {
-      this.schemaPromise = this.llm.generateExtractionSchema(
-        this.jsonOptions.prompt,
-        sampleText.slice(0, SCHEMA_SAMPLE_CHARS),
-        this.llmConfig,
-      );
-    }
-    return this.schemaPromise;
   }
 
   /** Extracts one page. Never throws: failures give `json: null` and a warning. */
@@ -270,10 +233,9 @@ export class PageJsonJob {
     const content = (header ? `${header}\n\n${markdown}` : markdown).slice(0, PAGE_JSON_MAX_INPUT_CHARS);
 
     try {
-      const extractionSchema = await this.schemaFor(content);
       const result = await this.llm.callStructuredJson(
         SYSTEM_PROMPT,
-        buildUserPrompt(content, this.jsonOptions, extractionSchema),
+        buildUserPrompt(content, this.jsonOptions),
         this.llmConfig,
       );
       let data = result?.payload;
@@ -282,11 +244,9 @@ export class PageJsonJob {
       }
 
       let schemaIssues: string[] | undefined;
-      if (this.jsonOptions.schema) {
-        const checked = validateAgainstSchema(data, this.jsonOptions.schema, { coerce: true, maxErrors: 5 });
-        if (isPlainObject(checked.value)) data = checked.value;
-        if (checked.errors.length) schemaIssues = checked.errors;
-      }
+      const checked = validateAgainstSchema(data, this.jsonOptions.schema, { coerce: true, maxErrors: 5 });
+      if (isPlainObject(checked.value)) data = checked.value;
+      if (checked.errors.length) schemaIssues = checked.errors;
 
       const size = Buffer.byteLength(JSON.stringify(data) || '', 'utf8');
       if (size > PAGE_JSON_MAX_RESULT_BYTES) {
@@ -315,7 +275,7 @@ export async function extractScrapeJson(
   page: { url?: string; title?: string } = {},
 ): Promise<Array<{ content: Record<string, any> | null; warning?: string }>> {
   if (!jsonOptions) {
-    return [{ content: null, warning: 'JSON extraction skipped: jsonOptions has no prompt or schema' }];
+    return [{ content: null, warning: 'JSON extraction skipped: jsonOptions has no schema' }];
   }
   const result = await new PageJsonJob(jsonOptions, llmConfig).extract({ markdown, ...page });
   return [{ content: result.json, ...(result.warning ? { warning: result.warning } : {}) }];
@@ -357,12 +317,14 @@ export function resolveRobotJsonOptions(
   options: { field?: string; formatsField?: string; unknownKeys?: 'reject' | 'strip' } = {},
 ): JsonValidation<JsonOptions | undefined> {
   const wantsJson = Array.isArray(formats) && formats.includes('json');
+  const rejected = promptError(provided, options.field || 'jsonOptions');
+  if (rejected) return rejected;
   if (!wantsJson) {
     if (provided === undefined || provided === null || options.unknownKeys === 'strip') return { ok: true, value: undefined };
     return validateJsonOptions(provided, formats, options);
   }
-  const candidate = provided !== undefined && provided !== null ? provided : stored;
-  return validateJsonOptions(candidate, formats, options);
+  if (provided !== undefined && provided !== null) return validateJsonOptions(provided, formats, options);
+  return validateJsonOptions(stored, formats, { ...options, ignorePrompt: true });
 }
 
 /** The LLM settings stored on a robot (`promptLlm*`), as used by every LLM format. */

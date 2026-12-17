@@ -425,7 +425,7 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
     const { id } = req.params;
     const { name, limits, credentials, targetUrl, workflow: incomingWorkflow, compareRuns, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
 
-    // `{ type: "json", prompt, schema }` in formats is an alias for "json" + jsonOptions.
+    // `{ type: "json", schema }` in formats is an alias for "json" + jsonOptions.
     const normalizedJsonInput = normalizeFormatEntries(req.body.formats, req.body.jsonOptions);
     if (!normalizedJsonInput.ok) return res.status(400).json({ error: normalizedJsonInput.error });
     const formats = normalizedJsonInput.value.formats;

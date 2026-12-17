@@ -69,8 +69,7 @@ export async function processRobotOutputFormats(
     return { categorizedOutput, binaryOutput };
   }
 
-  // One job per run: a prompt-only run infers its schema once and reuses it
-  // for every page.
+  // One job per run, shared by every page.
   const jsonJob = effectiveFormats.includes('json') && jsonOptions
     ? new PageJsonJob(jsonOptions, llmConfig)
     : null;
@@ -78,7 +77,7 @@ export async function processRobotOutputFormats(
     if (!effectiveFormats.includes('json')) return;
     if (!jsonJob) {
       row.json = null;
-      appendWarning(row, 'JSON extraction skipped: jsonOptions has no prompt or schema');
+      appendWarning(row, 'JSON extraction skipped: jsonOptions has no schema');
       return;
     }
     let pageText: string = typeof row.markdown === 'string' ? row.markdown : '';

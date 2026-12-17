@@ -10,7 +10,7 @@ interface InterpreterSettings {
   formats?: OutputFormats[];
   promptInstructions?: string;
   /** Run-only settings of the `json` format (replace the robot's). */
-  jsonOptions?: { prompt?: string; schema?: Record<string, any> };
+  jsonOptions?: { schema: Record<string, any> };
 }
 
 interface RunAttributes {

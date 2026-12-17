@@ -1,6 +1,6 @@
 /**
  * Settings for the "json" output format: what the LLM should extract from each
- * page, as a prompt and/or a JSON Schema. Shown wherever the format list
+ * page, as a JSON Schema. Shown wherever the format list
  * includes "json". Holds form state only; buildJsonOptions() turns it into the
  * API shape and reports the first problem.
  */
@@ -14,7 +14,6 @@ import {
   SAMPLE_JSON_SCHEMA,
   SCHEMA_FIELD_TYPES,
   SchemaFieldRow,
-  jsonPromptError,
   jsonSchemaTextError,
   parseJsonSchema,
   schemaFromFields,
@@ -33,9 +32,8 @@ export const JsonOptionsFields: React.FC<{
   const [builderOpen, setBuilderOpen] = useState(false);
   const [fieldRows, setFieldRows] = useState<SchemaFieldRow[]>([{ ...EMPTY_FIELD_ROW }]);
 
-  const promptError = jsonPromptError(value.prompt);
   const schemaError = useMemo(() => jsonSchemaTextError(value.schemaText), [value.schemaText]);
-  const missingBoth = !value.prompt.trim() && !value.schemaText.trim();
+  const missingSchema = !value.schemaText.trim();
 
   const set = (patch: Partial<JsonOptionsForm>) => onChange({ ...value, ...patch });
   const updateRow = (index: number, patch: Partial<SchemaFieldRow>) =>
@@ -60,26 +58,11 @@ export const JsonOptionsFields: React.FC<{
     >
       <Typography sx={{ fontSize: 15, fontWeight: 500 }}>JSON extraction</Typography>
       <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 0.25, mb: 1.5 }}>
-        {description} Give a prompt, a schema, or both.
+        {description} Describe the fields to extract with a JSON Schema.
       </Typography>
 
-      <TextField
-        label="Prompt"
-        placeholder="Example: Extract the product name, price and whether it is in stock."
-        size="small"
-        fullWidth
-        multiline
-        minRows={2}
-        value={value.prompt}
-        onChange={(e) => set({ prompt: e.target.value })}
-        InputLabelProps={{ shrink: true }}
-        error={!!promptError}
-        helperText={promptError || `${value.prompt.length.toLocaleString()} / ${L.promptMaxChars.toLocaleString()} characters`}
-        FormHelperTextProps={{ sx: { ml: 0, textAlign: promptError ? 'left' : 'right' } }}
-      />
-
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mt: 2, mb: 0.5 }}>
-        <Typography sx={{ fontSize: 14, fontWeight: 500 }}>JSON Schema (optional)</Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 0.5 }}>
+        <Typography sx={{ fontSize: 14, fontWeight: 500 }}>JSON Schema</Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap' }}>
           <Button type="button" size="small" sx={textButtonSx} onClick={() => setBuilderOpen((open) => !open)}>
             {builderOpen ? 'Hide field builder' : 'Build from fields'}
@@ -197,9 +180,9 @@ export const JsonOptionsFields: React.FC<{
         FormHelperTextProps={{ sx: { ml: 0 } }}
       />
 
-      {missingBoth && (
+      {missingSchema && (
         <Typography sx={{ fontSize: 13, color: 'warning.main', mt: 1 }}>
-          Add a prompt or a schema to use the JSON format.
+          Add a schema to use the JSON format.
         </Typography>
       )}
     </Box>
