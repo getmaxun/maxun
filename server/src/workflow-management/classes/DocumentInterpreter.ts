@@ -2145,6 +2145,19 @@ export class DocumentInterpreter {
     return { text: parsed.text, pageCount: parsed.pageCount };
   }
 
+  /**
+   * One JSON answer from the configured LLM provider (anthropic, openai or
+   * ollama), as used for document extraction. Also used by the `json` output
+   * format of scrape, crawl and search robots.
+   */
+  static async callStructuredJson(
+    systemPrompt: string,
+    userPrompt: string,
+    llmConfig?: LLMConfig
+  ): Promise<{ payload: any; provider: string; truncated?: boolean }> {
+    return DocumentLLMClient.callStructuredJson(systemPrompt, userPrompt, llmConfig);
+  }
+
   static async generateExtractionSchema(
     prompt: string,
     sampleText: string,

@@ -23,6 +23,8 @@ import { getStoredRecording, updateRecording, replaceDocumentFile } from "../../
 import { WhereWhatPair } from "maxun-core";
 import { RobotConfigPage } from "./RobotConfigPage";
 import { ScrapeOptionsFields } from "./ScrapeOptionsFields";
+import { JsonOptionsFields } from "./JsonOptionsFields";
+import { EMPTY_JSON_OPTIONS_FORM, JsonOptionsForm, buildJsonOptions, jsonOptionsToForm } from "../../../constants/jsonOptions";
 import {
   buildScrapeOptions,
   EMPTY_SCRAPE_OPTIONS_FORM,
@@ -269,6 +271,8 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
   // (name, URL, ...) must not reset the form.
   const scrapeOptionsLoadedFor = useRef<string | null>(null);
   const [showScrapeOptions, setShowScrapeOptions] = useState(false);
+  /** Settings of the "json" format (recording_meta.jsonOptions). */
+  const [jsonForm, setJsonForm] = useState<JsonOptionsForm>(EMPTY_JSON_OPTIONS_FORM);
   const [replacementFile, setReplacementFile] = useState<File | null>(null);
   const [isReplacingFile, setIsReplacingFile] = useState(false);
 
@@ -379,6 +383,9 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
 
       const type = robot.recording_meta?.type;
       const loadedKey = robot.recording_meta?.id ?? null;
+      if (scrapeOptionsLoadedFor.current !== loadedKey) {
+        setJsonForm(jsonOptionsToForm((robot.recording_meta as any)?.jsonOptions));
+      }
       if (scrapeOptionsLoadedFor.current === loadedKey) {
         // already initialised from this robot's stored options
       } else if (type === 'scrape') {
@@ -1465,10 +1472,29 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     const type = robot?.recording_meta?.type;
     if (!type) return false;
     if (robot?.recording_meta?.isLLM) return true;
-    if (type === 'scrape' && (robot?.recording_meta?.promptInstructions || scrapeOutputFormats.includes('summary' as OutputFormats))) return true;
-    if (type === 'crawl') return crawlOutputFormats.includes('summary' as OutputFormats);
-    if (type === 'search') return searchOutputFormats.includes('summary' as OutputFormats);
+    const usesLlm = (formats: OutputFormats[]) => formats.includes('summary' as OutputFormats) || formats.includes('json' as OutputFormats);
+    if (type === 'scrape' && (robot?.recording_meta?.promptInstructions || usesLlm(scrapeOutputFormats))) return true;
+    if (type === 'crawl') return usesLlm(crawlOutputFormats);
+    if (type === 'search') return usesLlm(searchOutputFormats);
     return false;
+  };
+
+  /** The format list being edited, for the robot's type. */
+  const editedFormats = (): OutputFormats[] => {
+    const type = robot?.recording_meta?.type;
+    if (type === 'crawl') return crawlOutputFormats;
+    if (type === 'search') return (searchConfig.mode || 'discover') === 'discover' ? [] : searchOutputFormats;
+    if (type === 'scrape') return scrapeOutputFormats;
+    return [];
+  };
+
+  const renderJsonOptionsField = () => {
+    if (!editedFormats().includes('json' as OutputFormats)) return null;
+    return (
+      <Box sx={{ mb: 2 }}>
+        <JsonOptionsFields value={jsonForm} onChange={setJsonForm} />
+      </Box>
+    );
   };
 
   const renderLlmConfigFields = () => {
@@ -1658,6 +1684,11 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
       notify("error", scrapeOptionsError);
       return;
     }
+    const { options: builtJsonOptions, error: jsonOptionsError } = buildJsonOptions(jsonForm, editedFormats());
+    if (jsonOptionsError) {
+      notify("error", jsonOptionsError);
+      return;
+    }
     /** A crawl / search config with the edited per-page options (removed when none are set). */
     const withPageOptions = <T extends { scrapeOptions?: PageScrapeOptions }>(config: T): T => {
       const { scrapeOptions: _previous, ...rest } = config;
@@ -1747,6 +1778,11 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
         payload.scrapeOptions = builtScrapeOptions ?? null;
       }
 
+      if (type === 'scrape' || type === 'crawl' || type === 'search') {
+        // The server keeps these only while the formats include "json".
+        payload.jsonOptions = builtJsonOptions ?? null;
+      }
+
       if (shouldShowLlmConfig()) {
         payload.promptLlmProvider = llmProvider;
         payload.promptLlmModel = llmModel.trim() || undefined;
@@ -1824,6 +1860,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               {renderCrawlConfigFields()}
               {renderSearchConfigFields()}
               {renderScrapeOutputFormatsField()}
+              {renderJsonOptionsField()}
               {renderScrapeOptionsFields()}
 
               {!isAgentRobot && renderScrapeListLimitFields()}
