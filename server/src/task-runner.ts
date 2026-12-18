@@ -143,13 +143,9 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       return;
     }
 
-    if (run.status === 'aborted' || run.status === 'aborting') {
-      logger.log('info', `Run ${data.runId} has status ${run.status}, skipping execution`);
-      return;
-    }
-
-    if (run.status === 'queued') {
-      logger.log('info', `Run ${data.runId} has status 'queued', skipping stale execution job`);
+    if (data.browserId && data.browserId !== run.browserId) return;
+    if (run.status !== 'running' && run.status !== 'scheduled') {
+      if (run.status === 'aborted') await destroyRemoteBrowser(run.browserId, data.userId);
       return;
     }
 
@@ -160,7 +156,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       const recording = await Robot.findOne({ where: { 'recording_meta.id': plainRun.robotMetaId }, raw: true });
       if (!recording) {
         logger.log('error', `Robot not found for document run ${data.runId}`);
-        await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: 'Robot not found' });
+        await run.updateIfStatus(run.status, { status: 'failed', finishedAt: new Date().toLocaleString(), log: 'Robot not found' });
         return;
       }
       const { executeDocumentRun } = await import('./utils/document/executeDocumentRun');
@@ -173,7 +169,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       const recording = await Robot.findOne({ where: { 'recording_meta.id': plainRun.robotMetaId }, raw: true });
       if (!recording) {
         logger.log('error', `Robot not found for document-parse run ${data.runId}`);
-        await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: 'Robot not found' });
+        await run.updateIfStatus(run.status, { status: 'failed', finishedAt: new Date().toLocaleString(), log: 'Robot not found' });
         return;
       }
       const { executeDocumentParseRun } = await import('./utils/document/executeDocumentParseRun');
@@ -239,14 +235,20 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
 
       if (!currentPage) throw new Error(`No current page available for browser ${browserId} after ${BROWSER_PAGE_TIMEOUT / 1000}s timeout`);
 
-      if (recording.recording_meta.type === 'scrape') {
+      const isScrape = recording.recording_meta.type === 'scrape';
+      const overrideFormats = plainRun.interpreterSettings?.formats;
+      const effectiveFormats = Array.isArray(overrideFormats) && overrideFormats.length
+        ? overrideFormats
+        : recording.recording_meta.formats;
+      const formats: string[] = effectiveFormats?.length ? effectiveFormats : ['markdown'];
+      const started = await run.updateIfStatus(run.status, {
+        status: 'running',
+        log: isScrape ? `Converting page to ${formats.join(', ')}` : 'Workflow execution started',
+      });
+      if (!started) return;
+
+      if (isScrape) {
         logger.log('info', `Executing scrape robot for run ${data.runId}`);
-
-        const overrideFormats = run.interpreterSettings?.formats;
-        const rawFormats = Array.isArray(overrideFormats) && overrideFormats.length > 0 ? overrideFormats : recording.recording_meta.formats;
-        const formats = rawFormats && rawFormats.length > 0 ? rawFormats : ['markdown'];
-
-        await run.update({ status: 'running', log: `Converting page to ${formats.join(', ')}` });
 
         try {
           const url = getRobotTargetUrl(recording);
@@ -343,7 +345,8 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
                 apiKey: (recording.recording_meta as any).promptLlmApiKey ? safeDecrypt((recording.recording_meta as any).promptLlmApiKey) : undefined,
                 baseUrl: (recording.recording_meta as any).promptLlmBaseUrl as string | undefined,
               };
-              await run.update({ log: 'Running smart query...' });
+              const active = await run.updateIfStatus('running', { log: 'Running smart query...' });
+              if (!active) return;
               const agentResult = await executeBrowserAgent(currentPage, promptInstructions, llmConfig);
               serializableOutput.promptResult = [{ content: agentResult.result, steps: agentResult.steps, success: agentResult.success }];
             } catch (agentError: any) {
@@ -358,11 +361,10 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           }
 
           const finishedAt = new Date().toLocaleString();
-          const [stillRunningCount] = await Run.update(
-            { log: `${formats.join(', ').toUpperCase()} conversion completed successfully`, hasChanges: false },
-            { where: { id: run.id, status: 'running' } },
-          );
-          if (stillRunningCount === 0) {
+          const stillRunning = await run.updateIfStatus('running', {
+            log: `${formats.join(', ').toUpperCase()} conversion completed successfully`, hasChanges: false,
+          });
+          if (!stillRunning) {
             logger.log('info', `Run ${data.runId} left running state before results could be finalized`);
             return;
           }
@@ -392,16 +394,14 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
             uploadedBinaryOutput = await binaryOutputService.uploadAndStoreBinaryOutput(run, binaryOutput);
           }
 
-          const [finalizedCount] = await Run.update({
+          const finalized = await run.updateIfStatus('running', {
             status: 'success',
             finishedAt,
             hasChanges,
             serializableOutput: { ...serializableOutput },
             binaryOutput: uploadedBinaryOutput,
-          }, {
-            where: { id: run.id, status: 'running' },
           });
-          if (finalizedCount === 0) {
+          if (!finalized) {
             logger.log('info', `Run ${data.runId} left running state while results were being finalized; success was not published`);
             return;
           }
@@ -426,19 +426,9 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           }
 
           capture('maxun-oss-run-created', { runId: data.runId, user_id: data.userId, status: 'success', robot_type: 'scrape', formats, source: 'manual' });
-          await destroyRemoteBrowser(browserId, data.userId);
           return;
-
         } catch (error: any) {
           logger.log('error', `Scrape conversion failed for run ${data.runId}: ${error.message}`);
-          await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: `Conversion failed: ${error.message}` });
-          try {
-            const failureData = { runId: data.runId, robotMetaId: plainRun.robotMetaId, robotName: recording.recording_meta.name, status: 'failed', finishedAt: new Date().toLocaleString() };
-            serverIo.of(browserId).emit('run-completed', failureData);
-            serverIo.of('/queued-run').to(`user-${data.userId}`).emit('run-completed', failureData);
-          } catch (_) {}
-          capture('maxun-oss-run-created', { runId: data.runId, user_id: data.userId, status: 'failed', robot_type: 'scrape', source: 'manual' });
-          await destroyRemoteBrowser(browserId, data.userId);
           throw error;
         }
       }
@@ -451,7 +441,6 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       };
 
       logger.log('info', `Starting workflow execution for run ${data.runId}`);
-      await run.update({ status: 'running', log: 'Workflow execution started' });
 
       try {
         const startedData = { runId: data.runId, robotMetaId: plainRun.robotMetaId, robotName: recording.recording_meta.name, status: 'running', startedAt: new Date().toLocaleString() };
@@ -464,12 +453,6 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       browser.interpreter.setRunId(data.runId);
 
       const INTERPRETATION_TIMEOUT = 600000;
-      // Fall back to the robot's saved formats when the run carries no override, so
-      // format-gated capture (rawHtml, screenshots) and output validation agree.
-      const overrideFormats = (plainRun.interpreterSettings as any)?.formats;
-      const effectiveFormats: string[] | undefined = Array.isArray(overrideFormats) && overrideFormats.length > 0
-        ? overrideFormats
-        : (recording.recording_meta as any).formats;
       const resolvedInterpreterSettings = { ...plainRun.interpreterSettings, formats: effectiveFormats };
       const interpretationPromise = browser.interpreter.InterpretRecording(
         AddGeneratedFlags(recording.recording),
@@ -486,7 +469,6 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       if (await isRunAborted()) {
         logger.log('info', `Run ${data.runId} was aborted during execution, not updating status`);
         try { await browser.interpreter.clearState(); } catch (_) {}
-        await destroyRemoteBrowser(plainRun.browserId, data.userId);
         return;
       }
 
@@ -554,17 +536,15 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       }
 
       const finishedAt = new Date().toLocaleString();
-      const [finalizedCount] = await Run.update({
+      const finalized = await run.updateIfStatus('running', {
         status: 'success',
         finishedAt,
         log: interpretationInfo.log.join('\n'),
         binaryOutput: uploadedBinaryOutput,
         serializableOutput: finalSerializableOutput,
         hasChanges,
-      }, {
-        where: { id: run.id, status: 'running' },
       });
-      if (finalizedCount === 0) {
+      if (!finalized) {
         logger.log('info', `Run ${data.runId} left running state while results were being finalized; success was not published`);
         return;
       }
@@ -601,26 +581,19 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       }
 
       await triggerIntegrationUpdates(plainRun.runId, plainRun.robotMetaId);
-      await destroyRemoteBrowser(browserId, data.userId);
-      logger.log('info', `Browser ${browserId} destroyed after successful run ${data.runId}`);
-
     } catch (executionError: any) {
       logger.log('error', `Run execution failed for run ${data.runId}: ${executionError.message}`);
+      const partialDataExtracted = await flushReloadAndCheckPartialOutput(run, browser);
+      if (run.browserId !== browserId) return;
+      const failed = await run.updateIfStatus(['scheduled', 'running'], {
+        status: 'failed',
+        finishedAt: new Date().toLocaleString(),
+        log: `Failed: ${executionError.message}`,
+        isPartial: partialDataExtracted,
+      });
+      if (!failed) return;
+      if (partialDataExtracted) await triggerIntegrationUpdates(run.runId, run.robotMetaId);
 
-      const browserId = data.browserId || (run as any).toJSON().browserId;
-      let partialDataExtracted = false;
-
-      try {
-        const hasData = await flushReloadAndCheckPartialOutput(run, browser);
-        if (hasData) {
-          partialDataExtracted = true;
-          await triggerIntegrationUpdates((run as any).toJSON().runId, (run as any).toJSON().robotMetaId);
-        }
-      } catch (_) {}
-
-      await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: `Failed: ${executionError.message}`, isPartial: partialDataExtracted });
-
-      const plainRun = (run as any).toJSON();
       const recording = await Robot.findOne({ where: { 'recording_meta.id': run.robotMetaId }, raw: true });
 
       try {
@@ -641,17 +614,21 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       capture('maxun-oss-run-created', { runId: data.runId, user_id: data.userId, created_at: new Date().toISOString(), status: 'failed', error_message: executionError.message, partial_data_extracted: partialDataExtracted, source: 'manual' });
 
       try { if (browser && browser.interpreter) await browser.interpreter.clearState(); } catch (_) {}
+    } finally {
       await destroyRemoteBrowser(browserId, data.userId);
     }
 
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.log('error', `Failed to process run execution job: ${errorMessage}`);
-
     try {
       const run = await Run.findOne({ where: { runId: data.runId } });
       if (run) {
-        await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: `Failed: ${errorMessage}` });
+        if (data.browserId && data.browserId !== run.browserId) return;
+        const failed = await run.updateIfStatus(['scheduled', 'running'], {
+          status: 'failed', finishedAt: new Date().toLocaleString(), log: `Failed: ${errorMessage}`,
+        });
+        if (!failed) return;
         const recording = await Robot.findOne({ where: { 'recording_meta.id': run.robotMetaId }, raw: true });
         try {
           await sendWebhook(run.robotMetaId, 'run_failed', {
@@ -679,7 +656,7 @@ async function abortRun(runId: string, userId: string): Promise<void> {
       return;
     }
 
-    await run.update({ status: 'aborting' });
+    if (run.status !== 'aborting') return;
 
     const plainRun = run.toJSON();
     const recording = await Robot.findOne({ where: { 'recording_meta.id': plainRun.robotMetaId }, raw: true });
@@ -690,21 +667,21 @@ async function abortRun(runId: string, userId: string): Promise<void> {
 
     const hasData = await flushReloadAndCheckPartialOutput(run, browser);
 
-    if (!browser) {
-      await run.update({ status: 'aborted', finishedAt: new Date().toLocaleString(), log: 'Aborted: Browser not found or already closed', isPartial: hasData });
-      if (hasData) await triggerIntegrationUpdates(runId, plainRun.robotMetaId);
-      try { serverIo.of(plainRun.browserId).emit('run-aborted', { runId, robotName, status: 'aborted', finishedAt: new Date().toLocaleString() }); } catch (_) {}
-      return;
-    }
-
-    await run.update({ status: 'aborted', finishedAt: new Date().toLocaleString(), log: 'Run aborted by user', isPartial: hasData });
+    const finishedAt = new Date().toLocaleString();
+    const aborted = await run.updateIfStatus('aborting', {
+      status: 'aborted', finishedAt, log: 'Run aborted by user', isPartial: hasData,
+    });
+    if (!aborted) return;
 
     if (hasData) await triggerIntegrationUpdates(runId, plainRun.robotMetaId);
-
-    try { serverIo.of(plainRun.browserId).emit('run-aborted', { runId, robotName, status: 'aborted', finishedAt: new Date().toLocaleString() }); } catch (_) {}
+    const completion = { runId, robotName, status: 'aborted', finishedAt };
+    try {
+      serverIo.of('/queued-run').to(`user-${userId}`).emit('run-completed', completion);
+    } catch (error) {
+      logger.log('warn', `Failed to notify clients of aborted run ${runId}: ${error}`);
+    }
 
     try {
-      await new Promise(resolve => setTimeout(resolve, 500));
       await destroyRemoteBrowser(plainRun.browserId, userId);
     } catch (cleanupError) {
       logger.log('warn', `Failed to clean up browser for aborted run ${runId}: ${cleanupError}`);
