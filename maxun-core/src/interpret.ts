@@ -1,5 +1,5 @@
 /* eslint-disable no-await-in-loop, no-restricted-syntax */
-import { Download, ElementHandle, Page, PageScreenshotOptions } from 'playwright-core';
+import { Download, ElementHandle, Page, PageScreenshotOptions, Request } from 'playwright-core';
 import * as path from 'path';
 
 import { EventEmitter } from 'events';
@@ -31,6 +31,7 @@ declare global {
     scrapeSchema: (
       schema: Record<string, { selector: string; tag: string; attribute: string }>
     ) => Record<string, any>;
+    queryListElements: (selector: string) => Element[];
     scrapeList: (config: { listSelector: string; fields: any; limit?: number; pagination: any }) => Record<string, any>[];
     scrapeListAuto: (listSelector: string) => { selector: string; innerText: string }[];
     scrollDown: (pages?: number) => void;
@@ -130,7 +131,7 @@ export default class Interpreter extends EventEmitter {
 
   private scrapeListCounter: number = 0;
 
-  private pageRequestCounters = new WeakMap<Page, { pending: number }>();
+  private pendingRequests = new WeakMap<Page, Set<Request>>();
 
   private totalActions: number = 0;
 
@@ -564,31 +565,21 @@ export default class Interpreter extends EventEmitter {
     return false;
   }
 
-  /**
-   * Attaches a one-time set of listeners to a page that track how many XHR/fetch
-   * requests are currently in flight. Used by waitForPageReady's fallback
-   * path as a faster, more accurate readiness signal than a fixed network-quiet
-   * window. Safe to call repeatedly — it's a no-op after the first call per page.
-   */
-  private ensurePageListeners(page: Page): void {
-    if (this.pageRequestCounters.has(page)) return;
-    const counter = { pending: 0 };
-    this.pageRequestCounters.set(page, counter);
-    page.on('request', (req) => {
-      if (req.resourceType() === 'xhr' || req.resourceType() === 'fetch') {
-        counter.pending++;
+  private ensurePageListeners(page: Page): Set<Request> {
+    const existing = this.pendingRequests.get(page);
+    if (existing) return existing;
+
+    const pending = new Set<Request>();
+    this.pendingRequests.set(page, pending);
+    page.on('request', (request) => {
+      if (request.resourceType() === 'xhr' || request.resourceType() === 'fetch') {
+        pending.add(request);
       }
     });
-    page.on('requestfinished', (req) => {
-      if (req.resourceType() === 'xhr' || req.resourceType() === 'fetch') {
-        counter.pending = Math.max(0, counter.pending - 1);
-      }
-    });
-    page.on('requestfailed', (req) => {
-      if (req.resourceType() === 'xhr' || req.resourceType() === 'fetch') {
-        counter.pending = Math.max(0, counter.pending - 1);
-      }
-    });
+    const remove = (request: Request) => { pending.delete(request); };
+    page.on('requestfinished', remove);
+    page.on('requestfailed', remove);
+    return pending;
   }
 
   /**
@@ -930,8 +921,7 @@ export default class Interpreter extends EventEmitter {
   }
 
   private async waitForPageReady(page: Page, upcomingWorkflow: Workflow = [], contentSelector?: string | (string | undefined)[]): Promise<void> {
-    this.ensurePageListeners(page);
-    const counter = this.pageRequestCounters.get(page)!;
+    const pending = this.ensurePageListeners(page);
     try {
       const targetSelector = this.getUpcomingExtractionSelector(upcomingWorkflow);
 
@@ -955,7 +945,7 @@ export default class Interpreter extends EventEmitter {
       })).catch(() => {});
 
       const deadline = Date.now() + 8000;
-      while (counter.pending > 0 && Date.now() < deadline) {
+      while (pending.size > 0 && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 50));
       }
 
@@ -998,11 +988,14 @@ export default class Interpreter extends EventEmitter {
     const deadline = Date.now() + timeoutMs;
 
     const isXPathSelector = (sel: string): boolean =>
-      sel.startsWith('//') || sel.startsWith('./') || sel.includes('::') ||
+      sel.startsWith('/') || sel.startsWith('./') || sel.includes('::') ||
       sel.includes('contains(@') || sel.includes('@class=') || sel.includes('@id=');
 
     const countForSelector = async (sel: string): Promise<number> => {
       try {
+        if (sel.includes('>>')) {
+          return await page.evaluate(selector => window.queryListElements(selector).length, sel);
+        }
         if (isXPathSelector(sel)) {
           return await page.evaluate((xp: string) => {
             try {
@@ -3013,9 +3006,10 @@ export default class Interpreter extends EventEmitter {
         }
 
         await this.waitForPageReady(page, [{
-          action: 'scrapeList',
-          args: [config]
-        } as any], [config.listSelector]);
+          where: {},
+          what: [{ action: 'scrapeList', args: [config] }],
+        }], config.listSelector);
+        if (this.isAborted) return;
 
         const evaluationPromise = page.evaluate((cfg) => window.scrapeList(cfg), config);
         const timeoutPromise = new Promise<any[]>((_, reject) =>
@@ -3321,155 +3315,102 @@ export default class Interpreter extends EventEmitter {
               break;
             }
           
-            let retryCount = 0;
-            let paginationSuccess = false;
-            
-            // Capture basic content signature before click - with XPath support
-            const captureContentSignature = async () => {
-              return await page.evaluate((listSelector) => {
-                const isXPath = (selector: string) => {
-                  return selector.startsWith('//') || selector.startsWith('./') || selector.includes('::');
-                };
-                
-                let items: NodeListOf<Element> | Element[] = [];
-                
-                if (isXPath(listSelector)) {
-                  try {
-                    // Use XPath to find elements
-                    const xpathResult = document.evaluate(
-                      listSelector,
-                      document,
-                      null,
-                      XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,
-                      null
-                    );
-                    
-                    items = [];
-                    for (let i = 0; i < xpathResult.snapshotLength; i++) {
-                      const node = xpathResult.snapshotItem(i);
-                      if (node && node.nodeType === Node.ELEMENT_NODE) {
-                        items.push(node as Element);
-                      }
-                    }
-                  } catch (xpathError) {
-                    console.warn('XPath evaluation failed, trying CSS selector as fallback:', xpathError);
-                    // Fallback to CSS selector
-                    try {
-                      items = document.querySelectorAll(listSelector);
-                    } catch (cssError) {
-                      console.warn('CSS selector fallback also failed:', cssError);
-                      items = [];
-                    }
-                  }
-                } else {
-                  try {
-                    // Use CSS selector
-                    items = document.querySelectorAll(listSelector);
-                  } catch (cssError) {
-                    console.warn('CSS selector failed:', cssError);
-                    items = [];
-                  }
-                }
-                
-                return {
-                  url: window.location.href,
-                  itemCount: items.length,
-                  firstItems: Array.from(items).slice(0, 3).map(el => el.textContent || '').join('|')
-                };
-              }, config.listSelector);
+            const pending = this.ensurePageListeners(page);
+            const captureContentSignature = () => page.evaluate((selector) => {
+              const items = window.queryListElements(selector);
+              return {
+                url: window.location.href,
+                documentStart: performance.timeOrigin,
+                itemCount: items.length,
+                busy: !!items[0]?.closest('[aria-busy="true"]'),
+                firstItems: items.slice(0, 3).map(el => el.textContent || '').join('|'),
+              };
+            }, config.listSelector);
+
+            const before = await captureContentSignature();
+            if (before.firstItems) visitedSignatures.add(before.firstItems);
+            const sameRows = (a: typeof before, b: typeof before) =>
+              a.itemCount === b.itemCount && a.firstItems === b.firstItems;
+
+            const next = page.locator(
+              isXPathSelector(workingSelector) ? `xpath=${workingSelector}` : workingSelector
+            ).first();
+            if (await next.isDisabled()) return allResults;
+
+            // the pager's own requests start right after the click; later ones are
+            // background traffic such as polling and must not keep the page loading.
+            let clickedAt = Date.now();
+            const clickRequests = new Set<Request>();
+            const trackClickRequest = (request: Request) => {
+              if (Date.now() - clickedAt < 3000) clickRequests.add(request);
             };
-          
-            const beforeSignature = await captureContentSignature();
-            debugLog(`Before click: ${beforeSignature.itemCount} items`);
-            if (beforeSignature.firstItems) {
-              visitedSignatures.add(beforeSignature.firstItems);
-            }
-          
-            while (retryCount < MAX_RETRIES && !paginationSuccess) {
+            const isLoading = () => Array.from(clickRequests).some(request => pending.has(request));
+            const waitForPageChange = async () => {
+              const start = Date.now();
+              const retryAt = start + Interpreter.PAGE_READY_TIMEOUT_MS;
+              const deadline = start + 45_000;
+              let listCleared = false;
+              let previous = before;
+              let stableSince = 0;
+
+              while (!this.isAborted && Date.now() < deadline) {
+                const current = await captureContentSignature().catch(() => null);
+                if (before.itemCount > 0 && current?.itemCount === 0) listCleared = true;
+                if (!current || isLoading() || current.busy || !current.itemCount) {
+                  stableSince = 0;
+                } else {
+                  if (!stableSince || !sameRows(current, previous) || current.url !== previous.url) {
+                    stableSince = Date.now();
+                  } else if (Date.now() - stableSince >= 1000) {
+                    if (!sameRows(current, before) || current.documentStart !== before.documentStart) return current;
+                    if (!listCleared && current.url === before.url && Date.now() >= retryAt) return 'unchanged' as const;
+                  }
+                  previous = current;
+                }
+                await page.waitForTimeout(250);
+              }
+              return 'timeout' as const;
+            };
+
+            const clickAndWait = async () => {
+              page.on('request', trackClickRequest);
               try {
                 try {
-                  await Promise.all([
-                    page.waitForNavigation({ 
-                      waitUntil: 'networkidle',
-                      timeout: 15000 
-                    }).catch(e => {
-                      throw e; 
-                    }),
-                    page.locator(workingSelector).first().click()
-                  ]);
-                  debugLog("Navigation successful after regular click");
-                  await page.waitForTimeout(2000);
-                  paginationSuccess = true;
-                } catch (navError) {
-                  debugLog("Regular click with navigation failed, trying dispatch event with navigation");
-                  try {
-                    await Promise.all([
-                      page.waitForNavigation({ 
-                        waitUntil: 'networkidle',
-                        timeout: 15000 
-                      }).catch(e => {
-                        throw e; 
-                      }),
-                      page.locator(workingSelector).first().dispatchEvent('click')
-                    ]);
-                    debugLog("Navigation successful after dispatch event");
-                    await page.waitForTimeout(2000);
-                    paginationSuccess = true;
-                  } catch (dispatchNavError) {
-                    try {
-                      await page.locator(workingSelector).first().click();
-                      await page.waitForTimeout(2000);
-                    } catch (clickError) {
-                      await page.locator(workingSelector).first().dispatchEvent('click');
-                      await page.waitForTimeout(2000);
-                    }
-                  }
+                  await next.click({ timeout: 15000 });
+                } catch (error) {
+                  debugLog('checking for page changes after click error', error);
                 }
-                
-                await page.waitForLoadState(this.getNavigationWaitStrategy(), { timeout: 15000 }).catch(() => {});
-                
-                if (!paginationSuccess) {
-                  const newUrl = page.url();
-                  const afterSignature = await captureContentSignature();
-                  
-                  if (newUrl !== currentUrl && !visitedUrls.has(newUrl)) {
-                    debugLog(`URL changed to ${newUrl}`);
-                    visitedUrls.add(newUrl);
-                    if (afterSignature.firstItems) visitedSignatures.add(afterSignature.firstItems);
-                    paginationSuccess = true;
-                  }
-                  else if (afterSignature.firstItems !== beforeSignature.firstItems && !visitedSignatures.has(afterSignature.firstItems)) {
-                    debugLog("Content changed without URL change");
-                    if (afterSignature.firstItems) visitedSignatures.add(afterSignature.firstItems);
-                    paginationSuccess = true;
-                  }
-                  else if (afterSignature.itemCount !== beforeSignature.itemCount && !visitedSignatures.has(afterSignature.firstItems)) {
-                    debugLog(`Item count changed from ${beforeSignature.itemCount} to ${afterSignature.itemCount}`);
-                    if (afterSignature.firstItems) visitedSignatures.add(afterSignature.firstItems);
-                    paginationSuccess = true;
-                  }
-                  else {
-                    debugLog('Pagination appears to have cycled back to previously seen content/URL — treating as no progress');
-                  }
+
+                const result = await waitForPageChange();
+                if (result !== 'unchanged' || this.isAborted || !await next.isEnabled() || isLoading()) {
+                  return result;
                 }
-              } catch (error: any) {
-                debugLog(`Pagination attempt ${retryCount + 1} failed: ${error.message}`);
+                clickedAt = Date.now();
+                await next.dispatchEvent('click');
+                return await waitForPageChange();
+              } finally {
+                page.off('request', trackClickRequest);
               }
-              
-              if (!paginationSuccess) {
-                retryCount++;
-                if (retryCount < MAX_RETRIES) {
-                  debugLog(`Retrying pagination - attempt ${retryCount + 1} of ${MAX_RETRIES}`);
-                  await page.waitForTimeout(RETRY_DELAY);
-                }
+            };
+
+            const after = await clickAndWait();
+            if (this.isAborted) return allResults;
+            if (after === 'timeout') {
+              this.log('Pagination incomplete: timed out waiting for the next page to settle', Level.WARN);
+              const current = await captureContentSignature().catch(() => null);
+              if (current?.itemCount && !current.busy && !sameRows(current, before)) {
+                await scrapeCurrentPage();
               }
-            }
-          
-            if (!paginationSuccess) {
-              debugLog(`Pagination failed after ${MAX_RETRIES} attempts`);
               return allResults;
             }
-            
+            if (after === 'unchanged') return allResults;
+
+            const newUrl = after.url !== currentUrl && !visitedUrls.has(after.url);
+            const newRows = !visitedSignatures.has(after.firstItems) &&
+              !sameRows(after, before);
+            if (!newUrl && !newRows) return allResults;
+            visitedUrls.add(after.url);
+            if (after.firstItems) visitedSignatures.add(after.firstItems);
             break;
           }
 
