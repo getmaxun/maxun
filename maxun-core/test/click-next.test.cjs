@@ -12,6 +12,8 @@ async function checkPagination(t, {
   background = false,
   retry = false,
   temporaryEmpty = false,
+  pollAfterClick = false,
+  nextSelector = 'button',
 }) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE });
   t.after(() => browser.close());
@@ -40,6 +42,7 @@ async function checkPagination(t, {
           }
           document.querySelector('button').onclick = async () => {
             window.clicks++;
+            if (${pollAfterClick}) setTimeout(() => fetch('/poll'), 4000);
             if (${retry} && window.clicks === 1) {
               await fetch('/failed').catch(() => {});
               return;
@@ -67,7 +70,7 @@ async function checkPagination(t, {
     listSelector,
     fields: { value: { selector: 'span', attribute: 'innerText' } },
     limit: 5,
-    pagination: { type: 'clickNext', selector: 'button' },
+    pagination: { type: 'clickNext', selector: nextSelector },
   };
   const workflow = [{ where: {}, what: [
     { action: 'goto', args: ['https://pager.test/'] },
@@ -124,6 +127,14 @@ test('only tracked requests can clear a pending fetch', () => {
 
 test('clicknext ignores a long poll already running before the click', { timeout: 30000 }, async (t) => {
   await checkPagination(t, { listSelector: 'li', background: true, delay: 500 });
+});
+
+test('clicknext ignores a poll that starts after the click', { timeout: 30000 }, async (t) => {
+  await checkPagination(t, { listSelector: 'li', pollAfterClick: true, delay: 5000 });
+});
+
+test('clicknext finds an absolute xpath next button', { timeout: 30000 }, async (t) => {
+  await checkPagination(t, { listSelector: 'li', nextSelector: '/html/body/button', delay: 500 });
 });
 
 test('clicknext retries after a failed fetch leaves the rows unchanged', { timeout: 30000 }, async (t) => {

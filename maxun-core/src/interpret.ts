@@ -3005,7 +3005,10 @@ export default class Interpreter extends EventEmitter {
           return;
         }
 
-        await this.waitForPageReady(page, [], config.listSelector);
+        await this.waitForPageReady(page, [{
+          where: {},
+          what: [{ action: 'scrapeList', args: [config] }],
+        }], config.listSelector);
         if (this.isAborted) return;
 
         const evaluationPromise = page.evaluate((cfg) => window.scrapeList(cfg), config);
@@ -3329,12 +3332,19 @@ export default class Interpreter extends EventEmitter {
             const sameRows = (a: typeof before, b: typeof before) =>
               a.itemCount === b.itemCount && a.firstItems === b.firstItems;
 
-            const next = page.locator(workingSelector).first();
+            const next = page.locator(
+              isXPathSelector(workingSelector) ? `xpath=${workingSelector}` : workingSelector
+            ).first();
             if (await next.isDisabled()) return allResults;
 
-            // requests already in flight cannot have been started by this click.
-            const background = new Set(pending);
-            const isLoading = () => Array.from(pending).some(request => !background.has(request));
+            // the pager's own requests start right after the click; later ones are
+            // background traffic such as polling and must not keep the page loading.
+            let clickedAt = Date.now();
+            const clickRequests = new Set<Request>();
+            const trackClickRequest = (request: Request) => {
+              if (Date.now() - clickedAt < 3000) clickRequests.add(request);
+            };
+            const isLoading = () => Array.from(clickRequests).some(request => pending.has(request));
             const waitForPageChange = async () => {
               const start = Date.now();
               const retryAt = start + Interpreter.PAGE_READY_TIMEOUT_MS;
@@ -3362,17 +3372,28 @@ export default class Interpreter extends EventEmitter {
               return 'timeout' as const;
             };
 
-            try {
-              await next.click({ timeout: 15000 });
-            } catch (error) {
-              debugLog('checking for page changes after click error', error);
-            }
+            const clickAndWait = async () => {
+              page.on('request', trackClickRequest);
+              try {
+                try {
+                  await next.click({ timeout: 15000 });
+                } catch (error) {
+                  debugLog('checking for page changes after click error', error);
+                }
 
-            let after = await waitForPageChange();
-            if (after === 'unchanged' && !this.isAborted && await next.isEnabled() && !isLoading()) {
-              await next.dispatchEvent('click');
-              after = await waitForPageChange();
-            }
+                const result = await waitForPageChange();
+                if (result !== 'unchanged' || this.isAborted || !await next.isEnabled() || isLoading()) {
+                  return result;
+                }
+                clickedAt = Date.now();
+                await next.dispatchEvent('click');
+                return await waitForPageChange();
+              } finally {
+                page.off('request', trackClickRequest);
+              }
+            };
+
+            const after = await clickAndWait();
             if (this.isAborted) return allResults;
             if (after === 'timeout') {
               this.log('Pagination incomplete: timed out waiting for the next page to settle', Level.WARN);
