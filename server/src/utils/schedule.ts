@@ -2,17 +2,6 @@ import cronParser from 'cron-parser';
 import moment from 'moment-timezone';
 import cron from 'node-cron';
 
-// Function to compute next run date based on the cron pattern and timezone
-export function computeNextRun(cronExpression: string, timezone: string) {
-  try {
-    const interval = cronParser.parseExpression(cronExpression, { tz: timezone });
-    return interval.next().toDate();
-  } catch (err) {
-    console.error('Error parsing cron expression:', err);
-    return null;
-  }
-}
-
 /**
  * Thrown by buildCronExpression when the schedule input is invalid.
  * `field` names the offending input so callers can surface it in a 400 response.
@@ -52,7 +41,11 @@ function parseRunEvery(value: unknown): number | null {
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
 }
 
-const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+function isTime(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:[01]?\d|2[0-3]):[0-5]?\d(?::[0-5]\d)?$/.test(value);
+}
+
+const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'] as const;
 
 /**
  * Validates schedule inputs and builds a cron expression from the structured
@@ -60,7 +53,7 @@ const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 
  * unit, generated-cron sanity) so both the dashboard route and the API route
  * share one implementation. Throws ScheduleValidationError on any bad input.
  */
-export function buildCronExpression(input: ScheduleInput): { cronExpression: string; runEvery: number } {
+export function buildCronExpression(input: ScheduleInput) {
   const { runEvery: rawRunEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth } = input;
 
   // Required parameters
@@ -75,22 +68,18 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
   }
 
   // Timezone
-  if (!moment.tz.zone(timezone)) {
+  if (typeof timezone !== 'string' || !moment.tz.zone(timezone)) {
     throw new ScheduleValidationError('timezone', 'Invalid timezone');
   }
 
-  // Time format
-  const [startHours, startMinutes] = String(atTimeStart).split(':').map(Number);
-  const [endHours, endMinutes] = String(atTimeEnd).split(':').map(Number);
-
-  if (isNaN(startHours) || isNaN(startMinutes) || isNaN(endHours) || isNaN(endMinutes) ||
-    startHours < 0 || startHours > 23 || startMinutes < 0 || startMinutes > 59 ||
-    endHours < 0 || endHours > 23 || endMinutes < 0 || endMinutes > 59) {
-    throw new ScheduleValidationError('atTimeStart', 'Invalid time format');
-  }
+  if (!isTime(atTimeStart)) throw new ScheduleValidationError('atTimeStart', 'Invalid time format');
+  if (!isTime(atTimeEnd)) throw new ScheduleValidationError('atTimeEnd', 'Invalid time format');
+  const [startHours, startMinutes] = atTimeStart.split(':').map(Number);
+  const [endHours, endMinutes] = atTimeEnd.split(':').map(Number);
 
   // Start day
-  if (!DAYS.includes(startFrom)) {
+  const dayIndex = DAYS.findIndex(day => day === startFrom);
+  if (dayIndex === -1) {
     throw new ScheduleValidationError('startFrom', 'Invalid start day');
   }
 
@@ -136,11 +125,10 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
 
   // Build cron expression based on run frequency and starting day
   let cronExpression: string | undefined;
-  const dayIndex = DAYS.indexOf(startFrom);
 
   switch (runEveryUnit) {
     case 'MINUTES':
-      cronExpression = `*/${runEvery} ${startHours}-${endHours} * * *`;
+      cronExpression = minuteCron(startHours, startMinutes, endHours, runEvery);
       break;
     case 'HOURS': {
       const lastHour = startMinutes > endMinutes ? endHours - 1 : endHours;
@@ -170,5 +158,74 @@ export function buildCronExpression(input: ScheduleInput): { cronExpression: str
     throw new ScheduleValidationError('runEvery', 'Invalid cron expression generated');
   }
 
-  return { cronExpression, runEvery };
+  return { cronExpression, runEvery, startFrom: DAYS[dayIndex] };
+}
+
+// cron repeats the same minutes every hour, so we check the window separately.
+function minuteCron(startHour: number, startMinute: number, endHour: number, step: number) {
+  const offset = startMinute % step;
+  let minutes = `*/${step}`;
+  if (step === 60) minutes = String(offset);
+  else if (offset) minutes = `${offset}-59/${step}`;
+  const hours = startHour === endHour ? String(startHour) : `${startHour}-${endHour}`;
+  return `${minutes} ${hours} * * *`;
+}
+
+export type StoredSchedule = {
+  cronExpression?: string;
+  timezone: string;
+  runEveryUnit: RunEveryUnit;
+  runEvery: number;
+  atTimeStart?: string;
+  atTimeEnd?: string;
+};
+
+function minuteWindow(schedule: StoredSchedule) {
+  const { runEveryUnit, atTimeStart, atTimeEnd, timezone } = schedule;
+  if (runEveryUnit !== 'MINUTES' || !isTime(atTimeStart) || !isTime(atTimeEnd)) return;
+  const runEvery = parseRunEvery(schedule.runEvery);
+  if (!runEvery || 60 % runEvery !== 0 || typeof timezone !== 'string' || !moment.tz.zone(timezone)) return;
+  const [startHour, startMinute] = atTimeStart.split(':').map(Number);
+  const [endHour, endMinute] = atTimeEnd.split(':').map(Number);
+  const start = startHour * 60 + startMinute;
+  const end = endHour * 60 + endMinute;
+  if (start >= end) return;
+
+  return {
+    runEvery,
+    cronExpression: minuteCron(startHour, startMinute, endHour, runEvery),
+    contains(date: Date) {
+      const local = moment.tz(date, timezone);
+      const minute = local.hour() * 60 + local.minute();
+      return minute >= start && minute <= end && (minute - start) % runEvery === 0;
+    },
+  };
+}
+
+export function computeNextRun(schedule: StoredSchedule, currentDate = new Date()) {
+  const window = minuteWindow(schedule);
+  const expression = window?.cronExpression ?? schedule.cronExpression;
+  if (!expression) throw new Error('Missing schedule cron expression');
+  const interval = cronParser.parseExpression(expression, {
+    tz: schedule.timezone, currentDate,
+  });
+  const maxCandidates = 24 * 60;
+  for (let i = 0; i < maxCandidates; i++) {
+    const candidate = interval.next().toDate();
+    if (!window || window.contains(candidate)) return candidate;
+  }
+  throw new Error('No valid run in the schedule window');
+}
+
+export function isScheduledTime(schedule: StoredSchedule, due: Date, now = due) {
+  const window = minuteWindow(schedule);
+  if (!window) return true;
+  // a late poll can still run a due tick until the next tick would be due.
+  const beforeNextTick = now.getTime() - due.getTime() < window.runEvery * 60_000;
+  return window.contains(due) && beforeNextTick;
+}
+
+export function buildSchedule(input: ScheduleInput, now = new Date()) {
+  const schedule = { ...input, ...buildCronExpression(input) };
+  return { ...schedule, nextRunAt: computeNextRun(schedule, now) };
 }

@@ -8,11 +8,11 @@ import { requireSignIn } from '../middlewares/auth';
 import Robot from '../models/Robot';
 import Run from '../models/Run';
 import { AuthenticatedRequest } from './record';
-import { computeNextRun, buildCronExpression, ScheduleValidationError } from '../utils/schedule';
+import { buildSchedule, ScheduleValidationError } from '../utils/schedule';
 import { capture } from "../utils/analytics";
 import { encrypt, decrypt } from '../utils/auth';
 import { WorkflowFile } from 'maxun-core';
-import { cancelScheduledWorkflow, scheduleWorkflow } from '../storage/schedule';
+import { cancelScheduledWorkflow } from '../storage/schedule';
 import { addJob } from '../storage/graphileWorker';
 import { QUEUE_NAMES } from '../task-runner';
 import { io as serverIo, recentRecoveries } from '../server';
@@ -1490,12 +1490,11 @@ router.put('/schedule/:id/', requireSignIn, async (req: AuthenticatedRequest, re
     }
 
     // Validate inputs and build the cron expression (shared with the API route)
-    let cronExpression: string;
-    let normalizedRunEvery: number;
+    let schedule;
     try {
-      ({ cronExpression, runEvery: normalizedRunEvery } = buildCronExpression({
+      schedule = buildSchedule({
         runEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth,
-      }));
+      });
     } catch (validationError) {
       if (validationError instanceof ScheduleValidationError) {
         return res.status(400).json({ error: validationError.message });
@@ -1507,30 +1506,7 @@ router.put('/schedule/:id/', requireSignIn, async (req: AuthenticatedRequest, re
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    try {
-      await cancelScheduledWorkflow(id);
-    } catch (cancelError) {
-      logger.log('warn', `Failed to cancel existing schedule for robot ${id}: ${cancelError}`);
-    }
-
-    await scheduleWorkflow(id, req.user.id, cronExpression, timezone);
-
-    const nextRunAt = computeNextRun(cronExpression, timezone);
-
-    await robot.update({
-      schedule: {
-        runEvery: normalizedRunEvery,
-        runEveryUnit,
-        startFrom,
-        dayOfMonth,
-        atTimeStart,
-        atTimeEnd,
-        timezone,
-        cronExpression,
-        lastRunAt: undefined,
-        nextRunAt: nextRunAt || undefined,
-      },
-    });
+    await robot.update({ schedule });
 
     capture(
       'maxun-oss-robot-scheduled',
