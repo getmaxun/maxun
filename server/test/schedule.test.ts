@@ -75,13 +75,13 @@ test('rejects invalid intervals, reversed windows and non-string times', () => {
 test('allows delayed polling inside the window but skips overdue jobs after it closes', () => {
   const schedule = buildSchedule(input, utc('09:00'));
   assert.equal(isScheduledTime(schedule, utc('09:30'), utc('09:31')), true);
-  assert.equal(isScheduledTime(schedule, utc('10:15'), utc('10:16')), false);
+  assert.equal(isScheduledTime(schedule, utc('10:15'), new Date('2026-01-04T10:19:59Z')), true);
+  assert.equal(isScheduledTime(schedule, utc('10:15'), utc('10:20')), false);
+  assert.deepEqual(computeNextRun(schedule, utc('10:20')), new Date('2026-01-05T09:30Z'));
 });
 
-test('a claim can expire while another robot is being dispatched', () => {
-  const schedule = buildSchedule(input, utc('10:14'));
-  const due = schedule.nextRunAt;
-  assert.equal(isScheduledTime(schedule, due, new Date('2026-01-04T10:15:59Z')), true);
-  assert.equal(isScheduledTime(schedule, due, utc('10:16')), false);
-  assert.deepEqual(computeNextRun(schedule, utc('10:16')), new Date('2026-01-05T09:30Z'));
+test('accepts times with seconds', () => {
+  const schedule = buildSchedule({ ...input, atTimeStart: '09:30:00', atTimeEnd: '10:15:00' }, utc('09:00'));
+  assert.deepEqual(schedule.nextRunAt, utc('09:30'));
+  assert.equal(isScheduledTime(schedule, utc('10:15')), true);
 });

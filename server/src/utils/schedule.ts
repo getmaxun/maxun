@@ -42,7 +42,7 @@ function parseRunEvery(value: unknown): number | null {
 }
 
 function isTime(value: unknown): value is string {
-  return typeof value === 'string' && /^(?:[01]?\d|2[0-3]):[0-5]?\d$/.test(value);
+  return typeof value === 'string' && /^(?:[01]?\d|2[0-3]):[0-5]?\d(?::[0-5]\d)?$/.test(value);
 }
 
 const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'] as const;
@@ -192,6 +192,7 @@ function minuteWindow(schedule: StoredSchedule) {
   if (start >= end) return;
 
   return {
+    runEvery,
     cronExpression: minuteCron(startHour, startMinute, endHour, runEvery),
     contains(date: Date, requireTick = true) {
       const local = moment.tz(date, timezone);
@@ -218,8 +219,10 @@ export function computeNextRun(schedule: StoredSchedule, currentDate = new Date(
 
 export function isScheduledTime(schedule: StoredSchedule, due: Date, now = due) {
   const window = minuteWindow(schedule);
-  // the scheduled time must match the interval, but a poll can arrive late.
-  return !window || (window.contains(due) && window.contains(now, false));
+  if (!window) return true;
+  // a late poll can still run a due tick until the next tick would be due.
+  const beforeNextTick = now.getTime() - due.getTime() < window.runEvery * 60_000;
+  return window.contains(due) && (window.contains(now, false) || beforeNextTick);
 }
 
 export function buildSchedule(input: ScheduleInput, now = new Date()) {
