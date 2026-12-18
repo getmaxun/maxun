@@ -72,9 +72,11 @@ test('rejects invalid intervals, reversed windows and non-string times', () => {
   }
 });
 
-test('allows delayed polling inside the window but skips overdue jobs after it closes', () => {
+test('runs a late tick only until the next tick is due', () => {
   const schedule = buildSchedule(input, utc('09:00'));
   assert.equal(isScheduledTime(schedule, utc('09:30'), utc('09:31')), true);
+  assert.equal(isScheduledTime(schedule, utc('09:30'), utc('10:05')), false);
+  assert.deepEqual(computeNextRun(schedule, utc('10:05')), utc('10:10'));
   assert.equal(isScheduledTime(schedule, utc('10:15'), new Date('2026-01-04T10:19:59Z')), true);
   assert.equal(isScheduledTime(schedule, utc('10:15'), utc('10:20')), false);
   assert.deepEqual(computeNextRun(schedule, utc('10:20')), new Date('2026-01-05T09:30Z'));

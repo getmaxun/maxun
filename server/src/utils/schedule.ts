@@ -194,10 +194,10 @@ function minuteWindow(schedule: StoredSchedule) {
   return {
     runEvery,
     cronExpression: minuteCron(startHour, startMinute, endHour, runEvery),
-    contains(date: Date, requireTick = true) {
+    contains(date: Date) {
       const local = moment.tz(date, timezone);
       const minute = local.hour() * 60 + local.minute();
-      return minute >= start && minute <= end && (!requireTick || (minute - start) % runEvery === 0);
+      return minute >= start && minute <= end && (minute - start) % runEvery === 0;
     },
   };
 }
@@ -222,7 +222,7 @@ export function isScheduledTime(schedule: StoredSchedule, due: Date, now = due) 
   if (!window) return true;
   // a late poll can still run a due tick until the next tick would be due.
   const beforeNextTick = now.getTime() - due.getTime() < window.runEvery * 60_000;
-  return window.contains(due) && (window.contains(now, false) || beforeNextTick);
+  return window.contains(due) && beforeNextTick;
 }
 
 export function buildSchedule(input: ScheduleInput, now = new Date()) {
