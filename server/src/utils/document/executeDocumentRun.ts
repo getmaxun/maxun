@@ -45,12 +45,16 @@ export async function executeDocumentRun(
       },
     };
 
-    await run.update({
+    const completed = await run.updateIfStatus(run.status, {
       status: 'success',
       finishedAt,
       serializableOutput: serializableOutput as any,
       log: `Extracted ${result.pageCount} page(s) — model: ${result.model}`,
     });
+    if (!completed) {
+      logger.info(`[document-run] Run ${runId} was cancelled before it finished`);
+      return;
+    }
 
     logger.info(`[document-run] Run ${runId} completed — model: ${result.model}`);
 
@@ -81,11 +85,12 @@ export async function executeDocumentRun(
     logger.error(`[document-run] Extraction failed for run ${runId}: ${err.message}`);
 
     try {
-      await run.update({
+      const failed = await run.updateIfStatus(run.status, {
         status: 'failed',
         finishedAt,
         log: `Extraction failed: ${err.message}`,
       });
+      if (!failed) return;
     } catch (updateErr: any) {
       logger.error(`[document-run] Failed to mark run ${runId} as failed: ${updateErr.message}`);
     }

@@ -582,6 +582,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
 
       await triggerIntegrationUpdates(plainRun.runId, plainRun.robotMetaId);
     } catch (executionError: any) {
+      logger.log('error', `Run execution failed for run ${data.runId}: ${executionError.message}`);
       const partialDataExtracted = await flushReloadAndCheckPartialOutput(run, browser);
       if (run.browserId !== browserId) return;
       const failed = await run.updateIfStatus(['scheduled', 'running'], {
@@ -591,7 +592,6 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
         isPartial: partialDataExtracted,
       });
       if (!failed) return;
-      logger.log('error', `Run execution failed for run ${data.runId}: ${executionError.message}`);
       if (partialDataExtracted) await triggerIntegrationUpdates(run.runId, run.robotMetaId);
 
       const recording = await Robot.findOne({ where: { 'recording_meta.id': run.robotMetaId }, raw: true });
@@ -620,6 +620,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
 
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
+    logger.log('error', `Failed to process run execution job: ${errorMessage}`);
     try {
       const run = await Run.findOne({ where: { runId: data.runId } });
       if (run) {
@@ -643,7 +644,6 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       }
     } catch (_) {}
 
-    logger.log('error', `Failed to process run execution job: ${errorMessage}`);
     throw error;
   }
 }
@@ -677,13 +677,11 @@ async function abortRun(runId: string, userId: string): Promise<void> {
     const completion = { runId, robotName, status: 'aborted', finishedAt };
     try {
       serverIo.of('/queued-run').to(`user-${userId}`).emit('run-completed', completion);
-      if (browser) serverIo.of(plainRun.browserId).emit('run-aborted', completion);
     } catch (error) {
       logger.log('warn', `Failed to notify clients of aborted run ${runId}: ${error}`);
     }
 
     try {
-      if (browser) await new Promise(resolve => setTimeout(resolve, 500));
       await destroyRemoteBrowser(plainRun.browserId, userId);
     } catch (cleanupError) {
       logger.log('warn', `Failed to clean up browser for aborted run ${runId}: ${cleanupError}`);
