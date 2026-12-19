@@ -1448,10 +1448,8 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
               }
             }
 
-            if (
-              Object.keys(record).length > 0 &&
-              matchesFilters(withFilteredFields(record, tableFields, (selector) => queryElement(currentRow, selector)))
-            ) {
+            const findInRow = (selector) => queryElement(currentRow, selector);
+            if (Object.keys(record).length > 0 && matchesFilters(withFilteredFields(record, tableFields, findInRow))) {
               tableData.push(record);
             }
           }
@@ -1485,8 +1483,8 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           }
         }
 
-        const find = (selector) => tryFallbackSelector(container, selector.split(/(?:>>|:>>)/).slice(-1)[0]);
-        if (Object.keys(record).length > 0 && matchesFilters(withFilteredFields(record, nonTableFields, find))) {
+        const findInContainer = (selector) => tryFallbackSelector(container, selector.split(/(?:>>|:>>)/).slice(-1)[0]);
+        if (Object.keys(record).length > 0 && matchesFilters(withFilteredFields(record, nonTableFields, findInContainer))) {
           nonTableData.push(record);
         }
       }

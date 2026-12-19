@@ -3081,10 +3081,9 @@ export default class Interpreter extends EventEmitter {
         selector.includes(' or ');
     };
 
-    // with a filter, a load can bring only rows that are filtered out, so
-    // progress is counted on the list items on the page instead of kept rows.
+    // with a filter, a load can bring only rows that are filtered out, so progress
+    // is the number of list items on the page; a table counts its rows.
     const hasFilters = Object.values(config.fields || {}).some((field: any) => field?.filter?.value);
-    // a table container grows by rows, so its rows are counted instead.
     const countListItems = (selector: string) => page.evaluate(({ selector, xpath }) => {
       const items: Element[] = [];
       if (xpath) {
