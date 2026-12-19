@@ -432,7 +432,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
     const matchesFilters = (record) =>
       Object.entries(fields).every(([label, { filter }]) => {
         if (!filter?.value) return true;
-        const value = String(record[label] ?? "");
+        const value = Object.hasOwn(record, label) ? String(record[label] ?? "") : "";
         switch (filter.type) {
           case "contains": return value.includes(filter.value);
           case "notContains": return !value.includes(filter.value);
@@ -441,6 +441,16 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           default: return true;
         }
       });
+
+    // a filtered field sampled in the other partition is still read from the row.
+    const withFilteredFields = (record, partition, find) => {
+      for (const [label, field] of Object.entries(fields)) {
+        if (!field.filter?.value || Object.hasOwn(partition, label)) continue;
+        const element = find(field.selector);
+        if (element) record[label] = extractValue(element, field.attribute);
+      }
+      return record;
+    };
 
     // XPath evaluation functions
     const queryInsideContext = (context, part) => {
@@ -1438,7 +1448,10 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
               }
             }
 
-            if (Object.keys(record).length > 0 && matchesFilters(record)) {
+            if (
+              Object.keys(record).length > 0 &&
+              matchesFilters(withFilteredFields(record, tableFields, (selector) => queryElement(currentRow, selector)))
+            ) {
               tableData.push(record);
             }
           }
@@ -1472,7 +1485,8 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           }
         }
 
-        if (Object.keys(record).length > 0 && matchesFilters(record)) {
+        const find = (selector) => tryFallbackSelector(container, selector.split(/(?:>>|:>>)/).slice(-1)[0]);
+        if (Object.keys(record).length > 0 && matchesFilters(withFilteredFields(record, nonTableFields, find))) {
           nonTableData.push(record);
         }
       }
