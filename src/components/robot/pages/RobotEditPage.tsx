@@ -214,6 +214,23 @@ interface ScrapeListLimit {
   currentLimit: number;
 }
 
+interface ListFilter {
+  type: string;
+  value: string;
+}
+
+const LIST_FILTER_TYPES = [
+  { value: 'contains', label: 'contains' },
+  { value: 'notContains', label: 'does not contain' },
+  { value: 'startsWith', label: 'starts with' },
+  { value: 'endsWith', label: 'ends with' },
+];
+
+const withFilter = (field: any, filter?: ListFilter) => {
+  const { filter: _previous, ...plain } = field;
+  return filter ? { ...plain, filter } : plain;
+};
+
 interface CrawlConfig {
   mode?: string;
   limit?: number;
@@ -686,6 +703,33 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     });
   };
 
+  // moves or edits one field's filter and leaves the other fields as they are.
+  const handleListFilterChange = (
+    pairIndex: number,
+    actionIndex: number,
+    from: string | null,
+    to: string | null,
+    filter: ListFilter
+  ) => {
+    setRobot((prev) => {
+      if (!prev) return prev;
+
+      const workflow = prev.recording.workflow.map((pair, i) => i !== pairIndex ? pair : {
+        ...pair,
+        what: pair.what.map((action, j) => {
+          if (j !== actionIndex || !action.args?.[0]) return action;
+          const [config, ...rest] = action.args;
+          const fields = { ...config.fields };
+          if (from !== null) fields[from] = withFilter(fields[from]);
+          if (to !== null) fields[to] = withFilter(fields[to], filter);
+          return { ...action, args: [{ ...config, fields }, ...rest] };
+        }),
+      });
+
+      return { ...prev, recording: { ...prev.recording, workflow } };
+    });
+  };
+
   const handleActionNameChange = (
     pairIndex: number,
     actionIndex: number,
@@ -805,6 +849,93 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               inputProps={{ min: 1 }}
               style={{ marginBottom: "20px" }}
             />
+          );
+        })}
+      </>
+    );
+  };
+
+  const renderListFilterRow = (
+    pairIndex: number,
+    actionIndex: number,
+    fields: Record<string, any>,
+    label: string | null
+  ) => {
+    // options use field positions, so any field name, even an empty one, stays selectable.
+    const labels = Object.keys(fields);
+    const position = label === null ? 'none' : String(labels.indexOf(label));
+    const filter: ListFilter = (label !== null && fields[label].filter) || { type: 'contains', value: '' };
+    const change = (to: string | null, next: ListFilter) =>
+      handleListFilterChange(pairIndex, actionIndex, label, to, next);
+    const choices = labels.filter((name) => name === label || !fields[name].filter);
+
+    return (
+      <Box key={position} sx={{ display: 'flex', gap: 2, mb: 2 }}>
+        <TextField
+          select
+          label={t("Keep rows where")}
+          value={position}
+          onChange={(e) => change(e.target.value === 'none' ? null : labels[Number(e.target.value)], filter)}
+          sx={{ minWidth: 180 }}
+        >
+          <MenuItem value="none">{t("No filter")}</MenuItem>
+          {choices.map((name) => (
+            <MenuItem key={labels.indexOf(name)} value={String(labels.indexOf(name))}>{name}</MenuItem>
+          ))}
+        </TextField>
+        {label !== null && (
+          <>
+            <TextField
+              select
+              label={t("Condition")}
+              value={filter.type}
+              onChange={(e) => change(label, { ...filter, type: e.target.value })}
+              sx={{ minWidth: 180 }}
+            >
+              {LIST_FILTER_TYPES.map(({ value, label: text }) => (
+                <MenuItem key={value} value={value}>{t(text)}</MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label={t("Value")}
+              value={filter.value}
+              onChange={(e) => change(label, { ...filter, value: e.target.value })}
+              fullWidth
+            />
+          </>
+        )}
+      </Box>
+    );
+  };
+
+  const renderListFilterFields = () => {
+    const lists = (robot?.recording?.workflow || [])
+      .flatMap((pair, pairIndex) => (pair.what || []).map((action, actionIndex) => ({
+        name: action.name,
+        fields: action.action === 'scrapeList' ? action.args?.[0]?.fields : undefined,
+        pairIndex,
+        actionIndex,
+      })))
+      .filter(({ fields }) => fields);
+    if (lists.length === 0) return null;
+
+    return (
+      <>
+        <Typography variant="h6" style={{ marginBottom: "20px", marginTop: "20px" }}>
+          {t("List Filters")}
+        </Typography>
+
+        {lists.map(({ name, fields, pairIndex, actionIndex }, index) => {
+          const filtered = Object.keys(fields).filter((label) => fields[label].filter);
+
+          return (
+            <Box key={`filter-${pairIndex}-${actionIndex}`}>
+              <Typography variant="body2" sx={{ mb: 1 }}>
+                {name || `List ${index + 1}`}
+              </Typography>
+              {filtered.map((label) => renderListFilterRow(pairIndex, actionIndex, fields, label))}
+              {filtered.length < Object.keys(fields).length && renderListFilterRow(pairIndex, actionIndex, fields, null)}
+            </Box>
           );
         })}
       </>
@@ -1827,6 +1958,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               {renderScrapeOptionsFields()}
 
               {!isAgentRobot && renderScrapeListLimitFields()}
+              {!isAgentRobot && renderListFilterFields()}
               {!isAgentRobot && renderActionNameFields()}
               {renderAllCredentialFields()}
               {robot?.recording_meta?.type !== 'crawl' && robot?.recording_meta?.type !== 'search' && renderLlmConfigFields()}
