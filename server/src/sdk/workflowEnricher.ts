@@ -4,7 +4,7 @@
  */
 
 import { SelectorValidator } from './selectorValidator';
-import { resolveLlmModel } from '../utils/llm-models';
+import { openAiGenerationParams, resolveLlmModel } from '../utils/llm-models';
 import { createRemoteBrowserForValidation, destroyRemoteBrowser } from '../browser-management/controller';
 import logger from '../logger';
 import { v4 as uuid } from 'uuid';
@@ -459,8 +459,7 @@ export class WorkflowEnricher {
               { type: 'image_url', image_url: { url: `data:image/png;base64,${screenshotBase64}` } }
             ]}
           ],
-          max_tokens: 1024,
-          temperature: 0.1
+          ...openAiGenerationParams(openaiModel, 1024, 0.1),
         }, {
           headers: {
             'Authorization': `Bearer ${resolveOpenAiApiKey(llmConfig?.apiKey, llmConfig?.baseUrl)}`,
@@ -1061,8 +1060,7 @@ Return a JSON object with this exact structure:
               content: userPrompt
             }
           ],
-          max_tokens: 2048,
-          temperature: 0.1,
+          ...openAiGenerationParams(openaiModel, 2048, 0.1),
           response_format: { type: 'json_object' }
         }, {
           headers: {
@@ -1297,8 +1295,7 @@ Rules:
               content: userPrompt
             }
           ],
-          max_tokens: 1024,
-          temperature: 0.1,
+          ...openAiGenerationParams(openaiModel, 1024, 0.1),
           response_format: { type: 'json_object' }
         }, {
           headers: {
@@ -1568,8 +1565,7 @@ Return ONLY the list name, nothing else:`;
               content: userPrompt
             }
           ],
-          max_tokens: 20,
-          temperature: 0.1
+          ...openAiGenerationParams(openaiModel, 20, 0.1),
         }, {
           headers: {
             'Authorization': `Bearer ${resolveOpenAiApiKey(llmConfig?.apiKey, llmConfig?.baseUrl)}`,
@@ -1744,8 +1740,7 @@ Does this extraction match what the user asked for?`;
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userMessage }
           ],
-          max_tokens: 256,
-          temperature: 0.1,
+          ...openAiGenerationParams(openaiModel, 256, 0.1),
           response_format: { type: 'json_object' }
         }, {
           headers: {
@@ -2155,8 +2150,7 @@ Extract the search query, extraction goal, and limit. Return JSON only.`;
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userMessage }
           ],
-          max_tokens: 256,
-          temperature: 0.1,
+          ...openAiGenerationParams(openaiModel, 256, 0.1),
           response_format: { type: 'json_object' }
         }, {
           headers: {
@@ -2436,8 +2430,7 @@ Select the BEST result index (0-${searchResults.length - 1}). Return JSON only.`
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userMessage }
           ],
-          max_tokens: 256,
-          temperature: 0.1,
+          ...openAiGenerationParams(openaiModel, 256, 0.1),
           response_format: { type: 'json_object' }
         }, {
           headers: {
@@ -2673,8 +2666,7 @@ multiSite = false when:
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userMessage }
           ],
-          max_tokens: 20,
-          temperature: 0,
+          ...openAiGenerationParams(openaiModel, 20, 0),
           response_format: { type: 'json_object' }
         }, {
           headers: {
@@ -2829,8 +2821,7 @@ Return ONLY valid JSON: {"selectedIndices": [0, 2, 5], "reasoning": "one-line ex
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userMessage }
           ],
-          max_tokens: 256,
-          temperature: 0.1,
+          ...openAiGenerationParams(openaiModel, 256, 0.1),
           response_format: { type: 'json_object' }
         }, {
           headers: {

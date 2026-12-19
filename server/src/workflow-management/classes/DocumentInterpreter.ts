@@ -11,7 +11,7 @@ import { parseMarkdown } from '../../markdownify/markdown';
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE, XLSX_MIME_TYPE, CSV_MIME_TYPE, 
   PNG_MIME_TYPE, isImageMimeType } from '../../utils/document/documentFile';
 import { assertLlmBaseUrlAllowed, resolveOpenAiApiKey } from '../../utils/llm-endpoint';
-import { resolveLlmModel } from '../../utils/llm-models';
+import { openAiGenerationParams, resolveLlmModel } from '../../utils/llm-models';
 
 import * as XLSX from 'xlsx';
 
@@ -1426,8 +1426,7 @@ class DocumentLLMClient {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        max_tokens: 4096,
-        temperature: 0.1,
+        ...openAiGenerationParams(model, 4096, 0.1),
       };
 
       if (useJsonMode) {
