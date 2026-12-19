@@ -214,6 +214,19 @@ interface ScrapeListLimit {
   currentLimit: number;
 }
 
+interface ListFilter {
+  field: string;
+  type: string;
+  value: string;
+}
+
+const LIST_FILTER_TYPES = [
+  { value: 'contains', label: 'contains' },
+  { value: 'notContains', label: 'does not contain' },
+  { value: 'startsWith', label: 'starts with' },
+  { value: 'endsWith', label: 'ends with' },
+];
+
 interface CrawlConfig {
   mode?: string;
   limit?: number;
@@ -686,6 +699,78 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     });
   };
 
+  const handleListFilterChange = (pairIndex: number, actionIndex: number, filter: ListFilter) => {
+    setRobot((prev) => {
+      if (!prev) return prev;
+
+      const workflow = prev.recording.workflow.map((pair, i) => i !== pairIndex ? pair : {
+        ...pair,
+        what: pair.what.map((action, j) => {
+          if (j !== actionIndex || !action.args?.[0]) return action;
+          const [config, ...rest] = action.args;
+          const fields = Object.fromEntries(
+            Object.entries(config.fields || {}).map(([label, field]: [string, any]) => {
+              const { filter: _previous, ...plain } = field;
+              return [label, label === filter.field ? { ...plain, filter: { type: filter.type, value: filter.value } } : plain];
+            })
+          );
+          return { ...action, args: [{ ...config, fields }, ...rest] };
+        }),
+      });
+
+      return { ...prev, recording: { ...prev.recording, workflow } };
+    });
+  };
+
+  const renderListFilter = (pairIndex: number, actionIndex: number) => {
+    const fields: Record<string, any> = robot?.recording?.workflow?.[pairIndex]?.what?.[actionIndex]?.args?.[0]?.fields || {};
+    const labels = Object.keys(fields);
+    if (labels.length === 0) return null;
+
+    const field = labels.find((label) => fields[label]?.filter) || '';
+    const current: ListFilter = { field, type: fields[field]?.filter?.type || 'contains', value: fields[field]?.filter?.value || '' };
+    const update = (changes: Partial<ListFilter>) =>
+      handleListFilterChange(pairIndex, actionIndex, { ...current, ...changes });
+
+    return (
+      <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
+        <TextField
+          select
+          label={t("Keep rows where")}
+          value={field}
+          onChange={(e) => update({ field: e.target.value })}
+          sx={{ minWidth: 180 }}
+        >
+          <MenuItem value="">{t("All rows")}</MenuItem>
+          {labels.map((label) => (
+            <MenuItem key={label} value={label}>{label}</MenuItem>
+          ))}
+        </TextField>
+        {field && (
+          <>
+            <TextField
+              select
+              label={t("Condition")}
+              value={current.type}
+              onChange={(e) => update({ type: e.target.value })}
+              sx={{ minWidth: 180 }}
+            >
+              {LIST_FILTER_TYPES.map(({ value, label }) => (
+                <MenuItem key={value} value={value}>{t(label)}</MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label={t("Value")}
+              value={current.value}
+              onChange={(e) => update({ value: e.target.value })}
+              fullWidth
+            />
+          </>
+        )}
+      </Box>
+    );
+  };
+
   const handleActionNameChange = (
     pairIndex: number,
     actionIndex: number,
@@ -786,25 +871,27 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
             `List Limit ${index + 1}`;
 
           return (
-            <TextField
-              key={`limit-${limitInfo.pairIndex}-${limitInfo.actionIndex}`}
-              label={actionName}
-              type="number"
-              value={limitInfo.currentLimit || ""}
-              onChange={(e) => {
-                const value = parseInt(e.target.value, 10);
-                if (value >= 1) {
-                  handleLimitChange(
-                    limitInfo.pairIndex,
-                    limitInfo.actionIndex,
-                    limitInfo.argIndex,
-                    value
-                  );
-                }
-              }}
-              inputProps={{ min: 1 }}
-              style={{ marginBottom: "20px" }}
-            />
+            <Box key={`limit-${limitInfo.pairIndex}-${limitInfo.actionIndex}`} sx={{ display: 'flex', flexDirection: 'column' }}>
+              <TextField
+                label={actionName}
+                type="number"
+                value={limitInfo.currentLimit || ""}
+                onChange={(e) => {
+                  const value = parseInt(e.target.value, 10);
+                  if (value >= 1) {
+                    handleLimitChange(
+                      limitInfo.pairIndex,
+                      limitInfo.actionIndex,
+                      limitInfo.argIndex,
+                      value
+                    );
+                  }
+                }}
+                inputProps={{ min: 1 }}
+                style={{ marginBottom: "20px" }}
+              />
+              {renderListFilter(limitInfo.pairIndex, limitInfo.actionIndex)}
+            </Box>
           );
         })}
       </>
