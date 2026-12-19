@@ -425,9 +425,12 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
  * @returns {Array.<Array.<Object>>} Array of arrays of scraped items, one sub-array per list
  */
   window.scrapeList = async function ({ listSelector, fields, limit = 10 }) {
-    // a row is kept only when each filtered field passes its filter.
-    const matchesFilters = (record, rowFields) =>
-      Object.entries(rowFields).every(([label, { filter }]) => {
+    // a row is kept only when every filtered field passes; a missing field is empty.
+    // unfiltered lists still read at most `limit` rows, filtered ones read until `limit` match.
+    const hasFilters = Object.values(fields).some((field) => field.filter?.value);
+    const rowsToRead = (total) => (hasFilters ? total : Math.min(total, limit));
+    const matchesFilters = (record) =>
+      Object.entries(fields).every(([label, { filter }]) => {
         if (!filter?.value) return true;
         const value = String(record[label] ?? "");
         switch (filter.type) {
@@ -1221,7 +1224,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
 
       for (
         let containerIndex = 0;
-        containerIndex < containers.length && extractedData.length < limit;
+        containerIndex < rowsToRead(containers.length) && extractedData.length < limit;
         containerIndex++
       ) {
         const record = {};
@@ -1255,7 +1258,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           }
         }
 
-        if (Object.values(record).some((value) => value !== "") && matchesFilters(record, fields)) {
+        if (Object.values(record).some((value) => value !== "") && matchesFilters(record)) {
           extractedData.push(record);
         }
       }
@@ -1365,7 +1368,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
 
           for (
             let rowIndex = 0;
-            rowIndex < processedRows.length && (!limit || tableData.length < limit);
+            rowIndex < rowsToRead(processedRows.length) && tableData.length < limit;
             rowIndex++
           ) {
             const record = {};
@@ -1435,7 +1438,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
               }
             }
 
-            if (Object.keys(record).length > 0 && matchesFilters(record, tableFields)) {
+            if (Object.keys(record).length > 0 && matchesFilters(record)) {
               tableData.push(record);
             }
           }
@@ -1469,7 +1472,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           }
         }
 
-        if (Object.keys(record).length > 0 && matchesFilters(record, nonTableFields)) {
+        if (Object.keys(record).length > 0 && matchesFilters(record)) {
           nonTableData.push(record);
         }
       }
