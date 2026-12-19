@@ -14,7 +14,7 @@ let page;
 before(async () => {
   browser = await chromium.launch({ executablePath: process.env.CHROME_EXE });
   page = await browser.newPage();
-  await page.setContent(`<ul>${links}</ul><table><tbody>${rows}</tbody></table>`);
+  await page.setContent(`<ul>${links}</ul><table><tbody>${rows}</tbody></table><ol><li>none</li><li><a>B</a></li></ol>`);
   await page.addScriptTag({ path: path.join(__dirname, '../src/browserSide/scraper.js') });
 });
 
@@ -53,7 +53,24 @@ test('filters table rows', async () => {
   assert.deepEqual(result.map(row => row.name), ['Apple', 'Plum']);
 });
 
+test('checks filters on fields outside the table too', async () => {
+  const fields = {
+    name: { selector: 'td.name', attribute: 'innerText' },
+    note: { selector: 'p.note', attribute: 'innerText', filter: { type: 'contains', value: 'sale' } },
+  };
+  assert.deepEqual(await scrape({ listSelector: 'table', fields, limit: 10 }), []);
+});
+
+test('a limit of 0 returns no table rows with a filter', async () => {
+  const fields = { price: { selector: 'td.price', attribute: 'innerText', filter: { type: 'contains', value: '1' } } };
+  assert.deepEqual(await scrape({ listSelector: 'table', fields, limit: 0 }), []);
+});
+
 test('lists without a filter are unchanged', async () => {
   const result = await scrape({ listSelector: '//ul/li', fields: link('//ul/li/a'), limit: 2 });
   assert.deepEqual(result.map(row => row.link), ['https://shop.test/about', 'https://shop.test/product-1']);
+  const text = { text: { selector: 'a', attribute: 'innerText' } };
+  assert.deepEqual(await scrape({ listSelector: '//ol/li', fields: text, limit: 1 }), []);
+  const filtered = { text: { ...text.text, filter: { type: 'contains', value: 'B' } } };
+  assert.deepEqual(await scrape({ listSelector: '//ol/li', fields: filtered, limit: 1 }), [{ text: 'B' }]);
 });
