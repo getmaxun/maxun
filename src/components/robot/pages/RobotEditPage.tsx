@@ -707,8 +707,8 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
   const handleListFilterChange = (
     pairIndex: number,
     actionIndex: number,
-    from: string,
-    to: string,
+    from: string | null,
+    to: string | null,
     filter: ListFilter
   ) => {
     setRobot((prev) => {
@@ -720,8 +720,8 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
           if (j !== actionIndex || !action.args?.[0]) return action;
           const [config, ...rest] = action.args;
           const fields = { ...config.fields };
-          if (from) fields[from] = withFilter(fields[from]);
-          if (to) fields[to] = withFilter(fields[to], filter);
+          if (from !== null) fields[from] = withFilter(fields[from]);
+          if (to !== null) fields[to] = withFilter(fields[to], filter);
           return { ...action, args: [{ ...config, fields }, ...rest] };
         }),
       });
@@ -859,28 +859,31 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     pairIndex: number,
     actionIndex: number,
     fields: Record<string, any>,
-    label: string
+    label: string | null
   ) => {
-    const filter: ListFilter = fields[label]?.filter || { type: 'contains', value: '' };
-    const change = (to: string, next: ListFilter) =>
+    // options use field positions, so any field name, even an empty one, stays selectable.
+    const labels = Object.keys(fields);
+    const position = label === null ? 'none' : String(labels.indexOf(label));
+    const filter: ListFilter = (label !== null && fields[label].filter) || { type: 'contains', value: '' };
+    const change = (to: string | null, next: ListFilter) =>
       handleListFilterChange(pairIndex, actionIndex, label, to, next);
-    const choices = Object.keys(fields).filter((name) => name === label || !fields[name].filter);
+    const choices = labels.filter((name) => name === label || !fields[name].filter);
 
     return (
-      <Box key={label || 'new'} sx={{ display: 'flex', gap: 2, mb: 2 }}>
+      <Box key={position} sx={{ display: 'flex', gap: 2, mb: 2 }}>
         <TextField
           select
           label={t("Keep rows where")}
-          value={label}
-          onChange={(e) => change(e.target.value, filter)}
+          value={position}
+          onChange={(e) => change(e.target.value === 'none' ? null : labels[Number(e.target.value)], filter)}
           sx={{ minWidth: 180 }}
         >
-          <MenuItem value="">{t("No filter")}</MenuItem>
+          <MenuItem value="none">{t("No filter")}</MenuItem>
           {choices.map((name) => (
-            <MenuItem key={name} value={name}>{name}</MenuItem>
+            <MenuItem key={labels.indexOf(name)} value={String(labels.indexOf(name))}>{name}</MenuItem>
           ))}
         </TextField>
-        {label && (
+        {label !== null && (
           <>
             <TextField
               select
@@ -931,7 +934,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
                 {name || `List ${index + 1}`}
               </Typography>
               {filtered.map((label) => renderListFilterRow(pairIndex, actionIndex, fields, label))}
-              {filtered.length < Object.keys(fields).length && renderListFilterRow(pairIndex, actionIndex, fields, '')}
+              {filtered.length < Object.keys(fields).length && renderListFilterRow(pairIndex, actionIndex, fields, null)}
             </Box>
           );
         })}
