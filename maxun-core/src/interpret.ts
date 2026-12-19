@@ -3084,9 +3084,17 @@ export default class Interpreter extends EventEmitter {
     // with a filter, a load can bring only rows that are filtered out, so
     // progress is counted on the list items on the page instead of kept rows.
     const hasFilters = Object.values(config.fields || {}).some((field: any) => field?.filter?.value);
-    const countListItems = (selector: string) => page.evaluate(({ selector, xpath }) => (xpath
-      ? document.evaluate(selector, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null).snapshotLength
-      : document.querySelectorAll(selector).length), { selector, xpath: isXPathSelector(selector) });
+    // a table container grows by rows, so its rows are counted instead.
+    const countListItems = (selector: string) => page.evaluate(({ selector, xpath }) => {
+      const items: Element[] = [];
+      if (xpath) {
+        const result = document.evaluate(selector, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+        for (let i = 0; i < result.snapshotLength; i++) items.push(result.snapshotItem(i) as Element);
+      } else {
+        items.push(...Array.from(document.querySelectorAll(selector)));
+      }
+      return items.reduce((count, item) => count + (item.getElementsByTagName('tr').length || 1), 0);
+    }, { selector, xpath: isXPathSelector(selector) });
     const progressCount = async (): Promise<number> =>
       hasFilters ? countListItems(config.listSelector).catch(() => allResults.length) : allResults.length;
 
