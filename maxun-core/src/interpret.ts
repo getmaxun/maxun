@@ -3081,6 +3081,15 @@ export default class Interpreter extends EventEmitter {
         selector.includes(' or ');
     };
 
+    // with a filter, a load can bring only rows that are filtered out, so
+    // progress is counted on the list items on the page instead of kept rows.
+    const hasFilters = Object.values(config.fields || {}).some((field: any) => field?.filter?.value);
+    const countListItems = (selector: string) => page.evaluate(({ selector, xpath }) => (xpath
+      ? document.evaluate(selector, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null).snapshotLength
+      : document.querySelectorAll(selector).length), { selector, xpath: isXPathSelector(selector) });
+    const progressCount = async (): Promise<number> =>
+      hasFilters ? countListItems(config.listSelector).catch(() => allResults.length) : allResults.length;
+
     // Helper function to wait for selector (CSS or XPath)
     const waitForSelectorUniversal = async (selector: string, options: any = {}): Promise<ElementHandle | null> => {
       try {
@@ -3194,7 +3203,7 @@ export default class Interpreter extends EventEmitter {
         
         switch (config.pagination.type) {
           case 'scrollDown': {
-            let previousResultCount = allResults.length;
+            let previousResultCount = await progressCount();
 
             await scrapeCurrentPage();
             
@@ -3243,7 +3252,7 @@ export default class Interpreter extends EventEmitter {
                 document.documentElement.scrollHeight
               );
             });
-            const currentResultCount = allResults.length;
+            const currentResultCount = await progressCount();
             
             if (currentResultCount === previousResultCount) {
               unchangedResultCounter++;
@@ -3263,7 +3272,7 @@ export default class Interpreter extends EventEmitter {
           }
 
           case 'scrollUp': {
-            let previousResultCount = allResults.length;
+            let previousResultCount = await progressCount();
 
             await scrapeCurrentPage();
             
@@ -3275,7 +3284,7 @@ export default class Interpreter extends EventEmitter {
             await page.waitForTimeout(2000);
 
             const currentTopHeight = await page.evaluate(() => document.documentElement.scrollTop);
-            const currentResultCount = allResults.length;
+            const currentResultCount = await progressCount();
             
             if (currentResultCount === previousResultCount) {
               unchangedResultCounter++;              
@@ -3483,7 +3492,7 @@ export default class Interpreter extends EventEmitter {
             const MAX_LOAD_MORE_TIME = 30 * 60 * 1000;
             let useScrollFallback = false;
             let scrollFallbackUnchangedCount = 0;
-            let previousResultCount = allResults.length;
+            let previousResultCount = await progressCount();
             let noNewItemsCounter = 0;
             const MAX_NO_NEW_ITEMS = 5;
 
@@ -3630,7 +3639,7 @@ export default class Interpreter extends EventEmitter {
               
               await scrapeCurrentPage();
               
-              const currentResultCount = allResults.length;
+              const currentResultCount = await progressCount();
               const newItemsAdded = currentResultCount > previousResultCount;
                           
               if (!newItemsAdded) {
