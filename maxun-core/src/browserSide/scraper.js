@@ -443,13 +443,12 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
       });
 
     // a filtered field sampled in the other partition is still read from the row.
-    const withFilteredFields = (record, partition, find) => {
+    const readFilteredFields = (record, partition, find) => {
       for (const [label, field] of Object.entries(fields)) {
         if (!field.filter?.value || Object.hasOwn(partition, label)) continue;
         const element = find(field.selector);
         if (element) record[label] = extractValue(element, field.attribute);
       }
-      return record;
     };
 
     // XPath evaluation functions
@@ -1448,8 +1447,8 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
               }
             }
 
-            const findInRow = (selector) => queryElement(currentRow, selector);
-            if (Object.keys(record).length > 0 && matchesFilters(withFilteredFields(record, tableFields, findInRow))) {
+            readFilteredFields(record, tableFields, (selector) => queryElement(currentRow, selector));
+            if (Object.keys(record).length > 0 && matchesFilters(record)) {
               tableData.push(record);
             }
           }
@@ -1483,15 +1482,18 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           }
         }
 
-        const findInContainer = (selector) => tryFallbackSelector(container, selector.split(/(?:>>|:>>)/).slice(-1)[0]);
-        if (Object.keys(record).length > 0 && matchesFilters(withFilteredFields(record, nonTableFields, findInContainer))) {
+        readFilteredFields(record, nonTableFields, (selector) =>
+          tryFallbackSelector(container, selector.split(/(?:>>|:>>)/).slice(-1)[0])
+        );
+        if (Object.keys(record).length > 0 && matchesFilters(record)) {
           nonTableData.push(record);
         }
       }
     }
 
     // Merge and limit the results
-    const scrapedData = [...tableData, ...nonTableData];
+    const merged = [...tableData, ...nonTableData];
+    const scrapedData = hasFilters ? merged.slice(0, limit) : merged;
     console.log(`📊 Total records extracted: ${scrapedData.length}`);
 
     return scrapedData;

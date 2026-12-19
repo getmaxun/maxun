@@ -74,6 +74,30 @@ test('reads a filtered field from the row when its sample sits outside the table
   await tab.close();
 });
 
+const scrapeOn = async (html, config) => {
+  const tab = await browser.newPage();
+  await tab.setContent(html);
+  await tab.addScriptTag({ path: path.join(__dirname, '../src/browserSide/scraper.js') });
+  const result = await tab.evaluate(cfg => window.scrapeList(cfg), config);
+  await tab.close();
+  return result;
+};
+const captionTable = (caption, body) => `<table><caption><span class="price">${caption}</span></caption><tbody>${body}</tbody></table>`;
+const priceFilter = { selector: '.price', attribute: 'innerText', filter: { type: 'endsWith', value: '1.20' } };
+
+test('keeps a matching row whose other fields are missing', async () => {
+  const html = captionTable('sale', '<tr><td class="price">1.20</td><td class="name">Apple</td></tr><tr><td class="price">1.20</td></tr>');
+  const fields = { name: { selector: 'td.name', attribute: 'innerText' }, price: priceFilter };
+  const result = await scrapeOn(html, { listSelector: 'table', fields, limit: 10 });
+  assert.deepEqual(result, [{ price: '1.20', name: 'Apple' }, { price: '1.20' }]);
+});
+
+test('applies one limit across table and non-table rows', async () => {
+  const html = captionTable('1.20', '<tr><td class="name">Apple</td><td class="price">1.20</td></tr>');
+  const fields = { name: { selector: 'td.name', attribute: 'innerText' }, price: priceFilter };
+  assert.equal((await scrapeOn(html, { listSelector: 'table', fields, limit: 1 })).length, 1);
+});
+
 test('a missing field named like an object method counts as empty', async () => {
   const fields = {
     text: { selector: 'a', attribute: 'innerText' },
