@@ -425,6 +425,20 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
  * @returns {Array.<Array.<Object>>} Array of arrays of scraped items, one sub-array per list
  */
   window.scrapeList = async function ({ listSelector, fields, limit = 10 }) {
+    // a row is kept only when each filtered field passes its filter.
+    const matchesFilters = (record, rowFields) =>
+      Object.entries(rowFields).every(([label, { filter }]) => {
+        if (!filter?.value) return true;
+        const value = String(record[label] ?? "");
+        switch (filter.type) {
+          case "contains": return value.includes(filter.value);
+          case "notContains": return !value.includes(filter.value);
+          case "startsWith": return value.startsWith(filter.value);
+          case "endsWith": return value.endsWith(filter.value);
+          default: return true;
+        }
+      });
+
     // XPath evaluation functions
     const queryInsideContext = (context, part) => {
       try {
@@ -1204,11 +1218,10 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
     // For XPath selectors, use the new approach
     if (isXPathSelector(listSelector)) {
       const extractedData = [];
-      const containersToProcess = Math.min(containers.length, limit);
 
       for (
         let containerIndex = 0;
-        containerIndex < containersToProcess;
+        containerIndex < containers.length && extractedData.length < limit;
         containerIndex++
       ) {
         const record = {};
@@ -1242,7 +1255,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           }
         }
 
-        if (Object.values(record).some((value) => value !== "")) {
+        if (Object.values(record).some((value) => value !== "") && matchesFilters(record, fields)) {
           extractedData.push(record);
         }
       }
@@ -1352,7 +1365,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
 
           for (
             let rowIndex = 0;
-            rowIndex < Math.min(processedRows.length, limit) && (!limit || tableData.length < limit);
+            rowIndex < processedRows.length && (!limit || tableData.length < limit);
             rowIndex++
           ) {
             const record = {};
@@ -1422,7 +1435,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
               }
             }
 
-            if (Object.keys(record).length > 0) {
+            if (Object.keys(record).length > 0 && matchesFilters(record, tableFields)) {
               tableData.push(record);
             }
           }
@@ -1456,7 +1469,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           }
         }
 
-        if (Object.keys(record).length > 0) {
+        if (Object.keys(record).length > 0 && matchesFilters(record, nonTableFields)) {
           nonTableData.push(record);
         }
       }

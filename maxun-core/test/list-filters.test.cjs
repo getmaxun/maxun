@@ -1,0 +1,59 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { after, before, test } = require('node:test');
+const { chromium } = require('playwright-core');
+
+const links = ['/about', '/product-1', '/blog', '/product-2', '/product-3']
+  .map(href => `<li><a href="https://shop.test${href}">${href.slice(1)}</a></li>`).join('');
+const rows = ['Apple 1.20', 'Pear 0.80', 'Plum 1.20']
+  .map(row => `<tr><td class="name">${row.split(' ')[0]}</td><td class="price">${row.split(' ')[1]}</td></tr>`).join('');
+
+let browser;
+let page;
+
+before(async () => {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_EXE });
+  page = await browser.newPage();
+  await page.setContent(`<ul>${links}</ul><table><tbody>${rows}</tbody></table>`);
+  await page.addScriptTag({ path: path.join(__dirname, '../src/browserSide/scraper.js') });
+});
+
+after(() => browser.close());
+
+const scrape = config => page.evaluate(cfg => window.scrapeList(cfg), config);
+const link = (selector, filter) => ({ link: { selector, attribute: 'href', filter } });
+
+test('keeps only rows that pass the filter and counts the limit on kept rows', async () => {
+  const filter = { type: 'startsWith', value: 'https://shop.test/product-' };
+  const result = await scrape({ listSelector: '//ul/li', fields: link('//ul/li/a', filter), limit: 2 });
+  assert.deepEqual(result.map(row => row.link), ['https://shop.test/product-1', 'https://shop.test/product-2']);
+});
+
+test('supports each filter type on css lists', async () => {
+  const cases = {
+    contains: ['product-1', 'product-2', 'product-3'],
+    notContains: ['about', 'blog'],
+    startsWith: ['blog'],
+    endsWith: ['product-3'],
+  };
+  const values = { contains: 'product', notContains: 'product', startsWith: 'bl', endsWith: '-3' };
+  for (const [type, expected] of Object.entries(cases)) {
+    const fields = { text: { selector: 'a', attribute: 'innerText', filter: { type, value: values[type] } } };
+    const result = await scrape({ listSelector: 'ul > li', fields, limit: 10 });
+    assert.deepEqual(result.map(row => row.text), expected, type);
+  }
+});
+
+test('filters table rows', async () => {
+  const fields = {
+    name: { selector: 'td.name', attribute: 'innerText' },
+    price: { selector: 'td.price', attribute: 'innerText', filter: { type: 'endsWith', value: '1.20' } },
+  };
+  const result = await scrape({ listSelector: 'table', fields, limit: 10 });
+  assert.deepEqual(result.map(row => row.name), ['Apple', 'Plum']);
+});
+
+test('lists without a filter are unchanged', async () => {
+  const result = await scrape({ listSelector: '//ul/li', fields: link('//ul/li/a'), limit: 2 });
+  assert.deepEqual(result.map(row => row.link), ['https://shop.test/about', 'https://shop.test/product-1']);
+});
