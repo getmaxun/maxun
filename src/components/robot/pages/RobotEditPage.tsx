@@ -215,7 +215,6 @@ interface ScrapeListLimit {
 }
 
 interface ListFilter {
-  field: string;
   type: string;
   value: string;
 }
@@ -226,6 +225,11 @@ const LIST_FILTER_TYPES = [
   { value: 'startsWith', label: 'starts with' },
   { value: 'endsWith', label: 'ends with' },
 ];
+
+const withFilter = (field: any, filter?: ListFilter) => {
+  const { filter: _previous, ...plain } = field;
+  return filter ? { ...plain, filter } : plain;
+};
 
 interface CrawlConfig {
   mode?: string;
@@ -699,7 +703,14 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
     });
   };
 
-  const handleListFilterChange = (pairIndex: number, actionIndex: number, filter: ListFilter) => {
+  // moves or edits one field's filter and leaves the other fields as they are.
+  const handleListFilterChange = (
+    pairIndex: number,
+    actionIndex: number,
+    from: string,
+    to: string,
+    filter: ListFilter
+  ) => {
     setRobot((prev) => {
       if (!prev) return prev;
 
@@ -708,67 +719,15 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
         what: pair.what.map((action, j) => {
           if (j !== actionIndex || !action.args?.[0]) return action;
           const [config, ...rest] = action.args;
-          const fields = Object.fromEntries(
-            Object.entries(config.fields || {}).map(([label, field]: [string, any]) => {
-              const { filter: _previous, ...plain } = field;
-              return [label, label === filter.field ? { ...plain, filter: { type: filter.type, value: filter.value } } : plain];
-            })
-          );
+          const fields = { ...config.fields };
+          if (from) fields[from] = withFilter(fields[from]);
+          if (to) fields[to] = withFilter(fields[to], filter);
           return { ...action, args: [{ ...config, fields }, ...rest] };
         }),
       });
 
       return { ...prev, recording: { ...prev.recording, workflow } };
     });
-  };
-
-  const renderListFilter = (pairIndex: number, actionIndex: number) => {
-    const fields: Record<string, any> = robot?.recording?.workflow?.[pairIndex]?.what?.[actionIndex]?.args?.[0]?.fields || {};
-    const labels = Object.keys(fields);
-    if (labels.length === 0) return null;
-
-    const field = labels.find((label) => fields[label]?.filter) || '';
-    const current: ListFilter = { field, type: fields[field]?.filter?.type || 'contains', value: fields[field]?.filter?.value || '' };
-    const update = (changes: Partial<ListFilter>) =>
-      handleListFilterChange(pairIndex, actionIndex, { ...current, ...changes });
-
-    return (
-      <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
-        <TextField
-          select
-          label={t("Keep rows where")}
-          value={field}
-          onChange={(e) => update({ field: e.target.value })}
-          sx={{ minWidth: 180 }}
-        >
-          <MenuItem value="">{t("All rows")}</MenuItem>
-          {labels.map((label) => (
-            <MenuItem key={label} value={label}>{label}</MenuItem>
-          ))}
-        </TextField>
-        {field && (
-          <>
-            <TextField
-              select
-              label={t("Condition")}
-              value={current.type}
-              onChange={(e) => update({ type: e.target.value })}
-              sx={{ minWidth: 180 }}
-            >
-              {LIST_FILTER_TYPES.map(({ value, label }) => (
-                <MenuItem key={value} value={value}>{t(label)}</MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              label={t("Value")}
-              value={current.value}
-              onChange={(e) => update({ value: e.target.value })}
-              fullWidth
-            />
-          </>
-        )}
-      </Box>
-    );
   };
 
   const handleActionNameChange = (
@@ -871,26 +830,108 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
             `List Limit ${index + 1}`;
 
           return (
-            <Box key={`limit-${limitInfo.pairIndex}-${limitInfo.actionIndex}`} sx={{ display: 'flex', flexDirection: 'column' }}>
-              <TextField
-                label={actionName}
-                type="number"
-                value={limitInfo.currentLimit || ""}
-                onChange={(e) => {
-                  const value = parseInt(e.target.value, 10);
-                  if (value >= 1) {
-                    handleLimitChange(
-                      limitInfo.pairIndex,
-                      limitInfo.actionIndex,
-                      limitInfo.argIndex,
-                      value
-                    );
-                  }
-                }}
-                inputProps={{ min: 1 }}
-                style={{ marginBottom: "20px" }}
-              />
-              {renderListFilter(limitInfo.pairIndex, limitInfo.actionIndex)}
+            <TextField
+              key={`limit-${limitInfo.pairIndex}-${limitInfo.actionIndex}`}
+              label={actionName}
+              type="number"
+              value={limitInfo.currentLimit || ""}
+              onChange={(e) => {
+                const value = parseInt(e.target.value, 10);
+                if (value >= 1) {
+                  handleLimitChange(
+                    limitInfo.pairIndex,
+                    limitInfo.actionIndex,
+                    limitInfo.argIndex,
+                    value
+                  );
+                }
+              }}
+              inputProps={{ min: 1 }}
+              style={{ marginBottom: "20px" }}
+            />
+          );
+        })}
+      </>
+    );
+  };
+
+  const renderListFilterRow = (
+    pairIndex: number,
+    actionIndex: number,
+    fields: Record<string, any>,
+    label: string
+  ) => {
+    const filter: ListFilter = fields[label]?.filter || { type: 'contains', value: '' };
+    const change = (to: string, next: ListFilter) =>
+      handleListFilterChange(pairIndex, actionIndex, label, to, next);
+    const choices = Object.keys(fields).filter((name) => name === label || !fields[name].filter);
+
+    return (
+      <Box key={label || 'new'} sx={{ display: 'flex', gap: 2, mb: 2 }}>
+        <TextField
+          select
+          label={t("Keep rows where")}
+          value={label}
+          onChange={(e) => change(e.target.value, filter)}
+          sx={{ minWidth: 180 }}
+        >
+          <MenuItem value="">{t("No filter")}</MenuItem>
+          {choices.map((name) => (
+            <MenuItem key={name} value={name}>{name}</MenuItem>
+          ))}
+        </TextField>
+        {label && (
+          <>
+            <TextField
+              select
+              label={t("Condition")}
+              value={filter.type}
+              onChange={(e) => change(label, { ...filter, type: e.target.value })}
+              sx={{ minWidth: 180 }}
+            >
+              {LIST_FILTER_TYPES.map(({ value, label: text }) => (
+                <MenuItem key={value} value={value}>{t(text)}</MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label={t("Value")}
+              value={filter.value}
+              onChange={(e) => change(label, { ...filter, value: e.target.value })}
+              fullWidth
+            />
+          </>
+        )}
+      </Box>
+    );
+  };
+
+  const renderListFilterFields = () => {
+    const lists = (robot?.recording?.workflow || [])
+      .flatMap((pair, pairIndex) => (pair.what || []).map((action, actionIndex) => ({
+        name: action.name,
+        fields: action.action === 'scrapeList' ? action.args?.[0]?.fields : undefined,
+        pairIndex,
+        actionIndex,
+      })))
+      .filter(({ fields }) => fields);
+    if (lists.length === 0) return null;
+
+    return (
+      <>
+        <Typography variant="h6" style={{ marginBottom: "20px", marginTop: "20px" }}>
+          {t("List Filters")}
+        </Typography>
+
+        {lists.map(({ name, fields, pairIndex, actionIndex }, index) => {
+          const filtered = Object.keys(fields).filter((label) => fields[label].filter);
+
+          return (
+            <Box key={`filter-${pairIndex}-${actionIndex}`}>
+              <Typography variant="body2" sx={{ mb: 1 }}>
+                {name || `List ${index + 1}`}
+              </Typography>
+              {filtered.map((label) => renderListFilterRow(pairIndex, actionIndex, fields, label))}
+              {filtered.length < Object.keys(fields).length && renderListFilterRow(pairIndex, actionIndex, fields, '')}
             </Box>
           );
         })}
@@ -1914,6 +1955,7 @@ export const RobotEditPage = ({ handleStart }: RobotSettingsProps) => {
               {renderScrapeOptionsFields()}
 
               {!isAgentRobot && renderScrapeListLimitFields()}
+              {!isAgentRobot && renderListFilterFields()}
               {!isAgentRobot && renderActionNameFields()}
               {renderAllCredentialFields()}
               {robot?.recording_meta?.type !== 'crawl' && robot?.recording_meta?.type !== 'search' && renderLlmConfigFields()}
