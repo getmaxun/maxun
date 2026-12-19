@@ -55,3 +55,11 @@ export function resolveLlmModel(
   const table = options.textOnly ? DEFAULT_LLM_TEXT_MODELS : DEFAULT_LLM_MODELS;
   return table[provider as LlmProviderName] ?? DEFAULT_LLM_MODELS.ollama;
 }
+
+// openai reasoning models (gpt-5, o-series) reject max_tokens and a custom temperature.
+const OPENAI_REASONING_MODEL = /^(gpt-5|o\d)/;
+
+export function openAiGenerationParams(model: string, maxTokens: number, temperature: number) {
+  if (OPENAI_REASONING_MODEL.test(model)) return {};
+  return { max_tokens: maxTokens, temperature };
+}

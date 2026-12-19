@@ -5,7 +5,7 @@
  */
 
 import { Page } from 'playwright-core';
-import { resolveLlmModel } from '../utils/llm-models';
+import { openAiGenerationParams, resolveLlmModel } from '../utils/llm-models';
 import Anthropic from '@anthropic-ai/sdk';
 import axios from 'axios';
 import logger from '../logger';
@@ -435,7 +435,7 @@ async function callOpenAI(config: LLMConfig, messages: any[]): Promise<LLMCallRe
   try {
     const response = await axios.post(
       `${baseUrl}/chat/completions`,
-      { model, messages, max_tokens: MAX_COMPLETION_TOKENS, temperature: 0.1 },
+      { model, messages, ...openAiGenerationParams(model, MAX_COMPLETION_TOKENS, 0.1) },
       {
         headers: {
           'Authorization': `Bearer ${resolveOpenAiApiKey(config.apiKey, config.baseUrl)}`,
@@ -560,7 +560,7 @@ async function callLLMRawText(messages: any[], config: LLMConfig): Promise<strin
       }));
       const response = await axios.post(
         `${baseUrl}/chat/completions`,
-        { model, messages: textMessages, max_tokens: MAX_COMPLETION_TOKENS, temperature: 0.1 },
+        { model, messages: textMessages, ...openAiGenerationParams(model, MAX_COMPLETION_TOKENS, 0.1) },
         {
           headers: {
             'Authorization': `Bearer ${resolveOpenAiApiKey(config.apiKey, config.baseUrl)}`,
