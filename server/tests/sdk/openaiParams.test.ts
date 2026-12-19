@@ -10,7 +10,7 @@ let baseUrl: string;
 const requests: any[] = [];
 
 function answer(body: any): [number, object] {
-  const reasoning = /^(gpt-5|o\d+)([.-]|$)/.test(body.model);
+  const reasoning = /^(gpt-5|o1|o3|o4)([.-]|$)/.test(body.model);
   if (reasoning && body.max_tokens !== undefined) {
     return [400, { error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model." } }];
   }
@@ -59,7 +59,7 @@ describe('openai request parameters', () => {
   });
 
   it('keeps the token cap and temperature for other compatible models', async () => {
-    for (const model of ['llama-3.1-8b-instant', 'gpt-50-custom', 'omni-local']) {
+    for (const model of ['llama-3.1-8b-instant', 'gpt-50-custom', 'o2-llama-local', 'omni-local']) {
       await extract(model);
       const body = requests.at(-1);
       assert.strictEqual(body.max_tokens, 64);

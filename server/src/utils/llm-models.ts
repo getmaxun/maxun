@@ -57,7 +57,7 @@ export function resolveLlmModel(
 }
 
 // openai reasoning models (gpt-5, o-series) reject max_tokens and a custom temperature.
-const OPENAI_REASONING_MODEL = /^(gpt-5|o\d+)([.-]|$)/;
+const OPENAI_REASONING_MODEL = /^(gpt-5|o1|o3|o4)([.-]|$)/;
 
 export function openAiGenerationParams(model: string, maxTokens: number, temperature: number) {
   if (OPENAI_REASONING_MODEL.test(model)) return {};
