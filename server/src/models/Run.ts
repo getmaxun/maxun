@@ -1,4 +1,4 @@
-import { Model, DataTypes, Optional } from 'sequelize';
+import { Model, DataTypes, Optional, Transaction } from 'sequelize';
 import sequelize from '../storage/db';
 import Robot from './Robot';
 import { OutputFormats } from '../constants/output-formats';
@@ -61,6 +61,19 @@ class Run extends Model<RunAttributes, RunCreationAttributes> implements RunAttr
   public retryCount!: number;
   public isPartial!: boolean;
   public hasChanges!: boolean;
+
+  // check the state in the write itself, since cancellation can race a worker.
+  public async updateIfStatus(
+    expected: string | string[],
+    changes: Partial<RunAttributes>,
+    transaction?: Transaction,
+  ): Promise<boolean> {
+    const [updated] = await Run.update(changes, {
+      where: { id: this.id, browserId: this.browserId, status: expected },
+      transaction,
+    });
+    return updated === 1;
+  }
 }
 
 Run.init(
