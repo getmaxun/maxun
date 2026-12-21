@@ -50,19 +50,6 @@
 </td>
 </tr>
 
-
-<tr>
-<td width="20%" align="center" valign="middle">
-<a href="https://proxy-seller.com/?partner=224ED2B5F5D24719">
-  <img src="https://github.com/user-attachments/assets/ac862778-464d-49ae-af7e-69712d9b74a4" alt="Proxy-Seller" width="300" height="150">
-</a>
-</td>
-<td width="80%" valign="middle">
-<a href="https://proxy-seller.com/?partner=224ED2B5F5D24719"><strong>Proxy-Seller</strong></a> 為各種工作流程提供可靠的代理基礎設施：專屬住宅、行動網路（4G/5G/LTE）、ISP 以及資料中心 IPv4/IPv6 代理，全部支援 HTTP(S) 與 SOCKS5。可使用遍布 220 多個地點、超過 4,700 萬個住宅 IP，精準指定你需要的國家、城市或 ISP，並享有 99.7% 的正常運作時間與 24/7 支援。
-<strong>折扣：</strong><code>MAXUNDEV</code> - 享 85 折優惠。
-</td>
-</tr>
-
 <tr>
 <td width="20%" align="center" valign="middle">
 <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=maxun_github_sponsorship">
