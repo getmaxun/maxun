@@ -1,4 +1,5 @@
 import { run, Runner, TaskList } from 'graphile-worker';
+import { effectiveJsonOptions, extractScrapeJson, llmConfigFromRecordingMeta } from './utils/json-format';
 import { Pool } from 'pg';
 import logger from './logger';
 import {
@@ -274,7 +275,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           }
 
           let markdown = '';
-          if (formats.includes('markdown') || formats.includes('summary')) {
+          if (formats.includes('markdown') || formats.includes('summary') || formats.includes('json')) {
             try {
               markdown = await Promise.race([convertPageToMarkdown(url, currentPage, scrapeOptions), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), SCRAPE_TIMEOUT))]);
               if (markdown && markdown.trim().length > 0 && formats.includes('markdown')) {
@@ -303,6 +304,28 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
               }
             } catch (error: any) {
               logger.log('warn', `Summary generation failed for run ${data.runId}: ${error.message}`);
+            }
+          }
+
+          if (formats.includes('json')) {
+            try {
+              if (!markdown) {
+                markdown = await Promise.race([
+                  convertPageToMarkdown(url, currentPage, scrapeOptions),
+                  new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Markdown timed out`)), SCRAPE_TIMEOUT))
+                ]);
+              }
+            } catch (error: any) {
+              logger.log('warn', `Markdown capture for JSON failed for run ${data.runId}: ${error.message}`);
+            }
+            if (markdown && markdown.trim().length > 0) {
+              // Failures give json null and a warning; the run keeps its other formats.
+              serializableOutput.json = await extractScrapeJson(
+                markdown,
+                effectiveJsonOptions(recording.recording_meta, run.interpreterSettings?.jsonOptions),
+                llmConfigFromRecordingMeta(recording.recording_meta, safeDecrypt),
+                { url }
+              );
             }
           }
 
@@ -420,6 +443,10 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
             if (serializableOutput.html) webhookPayload.html = serializableOutput.html[0]?.content || '';
             if (serializableOutput.links) webhookPayload.links = serializableOutput.links;
             if (serializableOutput.summary) webhookPayload.summary = serializableOutput.summary[0]?.content || '';
+            if (Array.isArray(serializableOutput.json)) {
+              webhookPayload.json = serializableOutput.json[0]?.content ?? null;
+              if (serializableOutput.json[0]?.warning) webhookPayload.warning = serializableOutput.json[0].warning;
+            }
             await sendWebhook(plainRun.robotMetaId, 'run_completed', webhookPayload);
           } catch (webhookError: any) {
             logger.log('warn', `Failed to send webhooks for run ${data.runId}: ${webhookError.message}`);
@@ -509,6 +536,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           robotType,
           scrapeOptions: getRobotScrapeOptions(recording),
           outputFormats,
+          jsonOptions: effectiveJsonOptions(recording.recording_meta, run.interpreterSettings?.jsonOptions),
           categorizedOutput: { crawl: categorizedOutput.crawl as Record<string, any>, search: categorizedOutput.search as Record<string, any> },
           initialBinaryOutput: binaryOutput,
           llmConfig: {

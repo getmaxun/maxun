@@ -5,6 +5,7 @@ export const OUTPUT_FORMAT_OPTIONS = [
   'text',
   'links',
   'summary',
+  'json',
   'screenshot-visible',
   'screenshot-fullpage',
 ] as const;
@@ -22,6 +23,7 @@ export const OUTPUT_FORMAT_LABELS: Record<OutputFormats, string> = {
   text: 'Text Content',
   links: 'Links',
   summary: 'Summary',
+  json: 'JSON',
   'screenshot-visible': 'Screenshot (Visible)',
   'screenshot-fullpage': 'Screenshot (Full Page)',
 };

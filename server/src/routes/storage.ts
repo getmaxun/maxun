@@ -35,6 +35,7 @@ import { normalizeRobotUrl, normalizeAndValidateRobotUrl, normalizeWorkflowUrls,
 import { validateNavigationUrl } from '../utils/navigation-guard';
 import { normalizeDocumentMimeType } from '../utils/document/documentFile';
 import { validateRequiredLlmConfig, formatsRequireLlm, readLlmConfig } from '../utils/llm-config-validation';
+import { llmFormatsReason, normalizeFormatEntries, resolveRobotJsonOptions, validateJsonOptions } from '../utils/json-format';
 import { validateScrapeOptions, validateConfigScrapeOptions, validateWorkflowScrapeOptions, checkWorkflowPageWaitBudget, validationErrorBody } from '../utils/scrapeOptions';
 import { findPreviousSuccessfulRun, serializeCapturedText } from '../utils/run-comparison';
 import { validateCrawlOptions, validateWorkflowCrawlOptions } from '../utils/crawl-options';
@@ -422,12 +423,19 @@ function handleWorkflowActions(workflow: any[], credentials: Credentials) {
 router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
-    const { name, limits, credentials, targetUrl, workflow: incomingWorkflow, formats, compareRuns, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
+    const { name, limits, credentials, targetUrl, workflow: incomingWorkflow, compareRuns, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
+
+    // `{ type: "json", schema }` in formats is an alias for "json" + jsonOptions.
+    const normalizedJsonInput = normalizeFormatEntries(req.body.formats, req.body.jsonOptions);
+    if (!normalizedJsonInput.ok) return res.status(400).json({ error: normalizedJsonInput.error });
+    const formats = normalizedJsonInput.value.formats;
+    const jsonOptionsInput = normalizedJsonInput.value.jsonOptions;
+    const hasJsonOptionsUpdate = jsonOptionsInput !== undefined;
 
     const hasLlmUpdate = 'promptLlmProvider' in req.body || 'promptLlmModel' in req.body || 'promptLlmApiKey' in req.body || 'promptLlmBaseUrl' in req.body;
     const hasScrapeOptionsUpdate = 'scrapeOptions' in req.body;
-    if (!name && !limits && !credentials && !targetUrl && !incomingWorkflow && formats === undefined && compareRuns === undefined && !hasLlmUpdate && !hasScrapeOptionsUpdate) {
-      return res.status(400).json({ error: 'Either "name", "limits", "credentials", "target_url", "workflow", "formats", "scrapeOptions" or LLM config must be provided.' });
+    if (!name && !limits && !credentials && !targetUrl && !incomingWorkflow && formats === undefined && compareRuns === undefined && !hasLlmUpdate && !hasScrapeOptionsUpdate && !hasJsonOptionsUpdate) {
+      return res.status(400).json({ error: 'Either "name", "limits", "credentials", "target_url", "workflow", "formats", "jsonOptions", "scrapeOptions" or LLM config must be provided.' });
     }
 
     const robot = await Robot.findOne({ where: { 'recording_meta.id': id } });
@@ -626,6 +634,20 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
       return res.status(400).json({ error: 'compareRuns must be a boolean.' });
     }
 
+    // json settings follow the final format list: kept or replaced while it
+    // includes "json", dropped otherwise.
+    let jsonOptionsUpdate: { value: any } | undefined;
+    if ((robotType === 'crawl' || robotType === 'search' || robotType === 'scrape') && (hasJsonOptionsUpdate || normalizedFormats !== undefined)) {
+      const resolvedJson = resolveRobotJsonOptions(
+        effectiveFormats,
+        jsonOptionsInput,
+        (robot.recording_meta as any)?.jsonOptions,
+        { unknownKeys: 'strip' }
+      );
+      if (!resolvedJson.ok) return res.status(400).json({ error: resolvedJson.error });
+      jsonOptionsUpdate = { value: resolvedJson.value };
+    }
+
     if ((robotType === 'crawl' || robotType === 'search' || robotType === 'scrape') && formatsRequireLlm(effectiveFormats)) {
       const storedMeta = robot.recording_meta as any;
       const llmValidationError = validateRequiredLlmConfig(
@@ -635,7 +657,7 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
           apiKey: promptLlmApiKey ?? storedMeta?.promptLlmApiKey,
           baseUrl: promptLlmBaseUrl ?? storedMeta?.promptLlmBaseUrl,
         },
-        'The "summary" output format'
+        llmFormatsReason(effectiveFormats)
       );
       if (llmValidationError) {
         return res.status(400).json(llmValidationError);
@@ -647,6 +669,10 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
     if (targetUrl) updatedMeta.url = normalizeRobotUrl(targetUrl);
     if (normalizedFormats !== undefined) updatedMeta.formats = normalizedFormats;
     if (compareRuns !== undefined) updatedMeta.compareRuns = compareRuns;
+    if (jsonOptionsUpdate) {
+      if (jsonOptionsUpdate.value) (updatedMeta as any).jsonOptions = jsonOptionsUpdate.value;
+      else delete (updatedMeta as any).jsonOptions;
+    }
     if (scrapeOptionsUpdate) {
       if (scrapeOptionsUpdate.value) updatedMeta.scrapeOptions = scrapeOptionsUpdate.value;
       else delete updatedMeta.scrapeOptions;
@@ -697,7 +723,11 @@ router.put('/recordings/:id', requireSignIn, async (req: AuthenticatedRequest, r
  */
 router.post('/recordings/scrape', requireSignIn, async (req: AuthenticatedRequest, res) => {
   try {
-    const { url, name, formats, promptInstructions, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
+    const { url, name, promptInstructions, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
+
+    const normalizedJsonInput = normalizeFormatEntries(req.body.formats, req.body.jsonOptions);
+    if (!normalizedJsonInput.ok) return res.status(400).json({ error: normalizedJsonInput.error });
+    const formats = normalizedJsonInput.value.formats;
 
     if (!url) {
       return res.status(400).json({ error: 'The "url" field is required.' });
@@ -731,6 +761,10 @@ router.post('/recordings/scrape', requireSignIn, async (req: AuthenticatedReques
 
     const finalFormats = scrapeFormats.length > 0 ? scrapeFormats : DEFAULT_OUTPUT_FORMATS;
 
+    const validatedJsonOptions = validateJsonOptions(normalizedJsonInput.value.jsonOptions, finalFormats, { unknownKeys: 'strip' });
+    if (!validatedJsonOptions.ok) return res.status(400).json({ error: validatedJsonOptions.error });
+    const jsonOptions = validatedJsonOptions.value;
+
     const robotName = (typeof name === 'string' ? name.trim() : '') || `Markdown Robot - ${new URL(normalizedUrl).hostname}`;
     if (!robotName) {
       return res.status(400).json({ error: 'Robot name cannot be empty.' });
@@ -743,9 +777,7 @@ router.post('/recordings/scrape', requireSignIn, async (req: AuthenticatedReques
     if (formatsRequireLlm(finalFormats) || Boolean(promptInstructions)) {
       const llmValidationError = validateRequiredLlmConfig(
         readLlmConfig(req.body),
-        promptInstructions
-          ? 'The "summary" output format and Smart Query'
-          : 'The "summary" output format'
+        llmFormatsReason(finalFormats, promptInstructions ? 'Smart Query' : undefined)
       );
       if (llmValidationError) {
         return res.status(400).json(llmValidationError);
@@ -772,6 +804,7 @@ router.post('/recordings/scrape', requireSignIn, async (req: AuthenticatedReques
         type: 'scrape',
         url: normalizedUrl,
         formats: finalFormats,
+        ...(jsonOptions ? { jsonOptions } : {}),
         ...(scrapeOptions ? { scrapeOptions } : {}),
         ...(promptInstructions ? { promptInstructions: String(promptInstructions).substring(0, 1000) } : {}),
         ...(promptLlmProvider ? { promptLlmProvider } : {}),
@@ -1194,8 +1227,10 @@ router.put('/runs/:id', requireSignIn, async (req: AuthenticatedRequest, res) =>
     // Validate formats once before persisting; a malformed value (e.g. an object)
     // would otherwise reach the interpreter and break formats.includes(...).
     let interpreterFormats = (recording.recording_meta as any).formats;
-    if (req.body?.formats !== undefined) {
-      const { validFormats, invalidFormats } = parseOutputFormats(req.body.formats);
+    const normalizedJsonInput = normalizeFormatEntries(req.body?.formats, req.body?.jsonOptions);
+    if (!normalizedJsonInput.ok) return res.status(400).json({ error: normalizedJsonInput.error });
+    if (normalizedJsonInput.value.formats !== undefined) {
+      const { validFormats, invalidFormats } = parseOutputFormats(normalizedJsonInput.value.formats);
       if (invalidFormats.length > 0) {
         return res.status(400).json({
           error: `Invalid formats: ${invalidFormats.map(String).join(', ')}`,
@@ -1203,6 +1238,16 @@ router.put('/runs/:id', requireSignIn, async (req: AuthenticatedRequest, res) =>
       }
       interpreterFormats = validFormats;
     }
+    // Run-only json settings replace the robot's for this run.
+    const runJsonOptions = resolveRobotJsonOptions(
+      interpreterFormats,
+      normalizedJsonInput.value.jsonOptions,
+      (recording.recording_meta as any).jsonOptions,
+      { unknownKeys: 'strip' }
+    );
+    if (!runJsonOptions.ok) return res.status(400).json({ error: runJsonOptions.error });
+    const { jsonOptions: _rawJsonOptions, ...runBody } = req.body || {};
+    const runJsonSettings = runJsonOptions.value ? { jsonOptions: runJsonOptions.value } : {};
 
     // Generate runId first
     const runId = uuid();
@@ -1235,7 +1280,7 @@ router.put('/runs/:id', requireSignIn, async (req: AuthenticatedRequest, res) =>
           startedAt: new Date().toLocaleString(),
           finishedAt: '',
           browserId: browserId,
-          interpreterSettings: { ...req.body, formats: interpreterFormats },
+          interpreterSettings: { ...runBody, formats: interpreterFormats, ...runJsonSettings },
           log: '',
           runId,
           runByUserId: req.user.id,
@@ -1300,7 +1345,7 @@ router.put('/runs/:id', requireSignIn, async (req: AuthenticatedRequest, res) =>
         startedAt: new Date().toLocaleString(),
         finishedAt: '',
         browserId,
-        interpreterSettings: { ...req.body, formats: interpreterFormats },
+        interpreterSettings: { ...runBody, formats: interpreterFormats, ...runJsonSettings },
         log: 'Run queued - waiting for available browser slot',
         runId,
         runByUserId: req.user.id,
@@ -1989,13 +2034,19 @@ export async function recoverStuckRunningRuns() {
  */
 router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest, res) => {
   try {
-    const { url, name, formats, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
+    const { url, name, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
 
     if (!url || !req.body.crawlConfig) {
       return res.status(400).json({ error: 'URL and crawl configuration are required.' });
     }
 
-    const scrapeValidated = validateConfigScrapeOptions(req.body.crawlConfig, 'crawlConfig', { unknownKeys: 'strip' });
+    // json settings may come top-level or in crawlConfig; they are stored in recording_meta.
+    const { jsonOptions: configJsonOptions, ...crawlConfigInput } = req.body.crawlConfig || {};
+    const normalizedJsonInput = normalizeFormatEntries(req.body.formats, req.body.jsonOptions ?? configJsonOptions);
+    if (!normalizedJsonInput.ok) return res.status(400).json({ error: normalizedJsonInput.error });
+    const formats = normalizedJsonInput.value.formats;
+
+    const scrapeValidated = validateConfigScrapeOptions(crawlConfigInput, 'crawlConfig', { unknownKeys: 'strip' });
     if (!scrapeValidated.ok) return res.status(400).json(validationErrorBody(scrapeValidated));
 
     const crawlOptions = validateCrawlOptions(scrapeValidated.value, 'crawlConfig', false);
@@ -2036,10 +2087,14 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
       ? requestedFormats
       : [...DEFAULT_OUTPUT_FORMATS];
 
+    const validatedJsonOptions = validateJsonOptions(normalizedJsonInput.value.jsonOptions, crawlFormats, { unknownKeys: 'strip' });
+    if (!validatedJsonOptions.ok) return res.status(400).json({ error: validatedJsonOptions.error });
+    const jsonOptions = validatedJsonOptions.value;
+
     if (formatsRequireLlm(crawlFormats)) {
       const llmValidationError = validateRequiredLlmConfig(
         readLlmConfig(req.body),
-        'The "summary" output format'
+        llmFormatsReason(crawlFormats)
       );
       if (llmValidationError) {
         return res.status(400).json(llmValidationError);
@@ -2062,6 +2117,7 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
         type: 'crawl',
         url: normalizedUrl,
         formats: crawlFormats,
+        ...(jsonOptions ? { jsonOptions } : {}),
         ...(promptLlmProvider ? { promptLlmProvider } : {}),
         ...(promptLlmModel ? { promptLlmModel } : {}),
         ...(promptLlmApiKey ? { promptLlmApiKey: encrypt(promptLlmApiKey) } : {}),
@@ -2148,13 +2204,19 @@ router.post('/recordings/crawl', requireSignIn, async (req: AuthenticatedRequest
  */
 router.post('/recordings/search', requireSignIn, async (req: AuthenticatedRequest, res) => {
   try {
-    const { name, formats, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
+    const { name, promptLlmProvider, promptLlmModel, promptLlmApiKey, promptLlmBaseUrl } = req.body;
 
     if (!req.body.searchConfig || !req.body.searchConfig.query) {
       return res.status(400).json({ error: 'Search configuration with query is required.' });
     }
 
-    const validatedSearchConfig = validateConfigScrapeOptions(req.body.searchConfig, 'searchConfig', { unknownKeys: 'strip' });
+    // json settings may come top-level or in searchConfig; they are stored in recording_meta.
+    const { jsonOptions: configJsonOptions, ...searchConfigInput } = req.body.searchConfig;
+    const normalizedJsonInput = normalizeFormatEntries(req.body.formats, req.body.jsonOptions ?? configJsonOptions);
+    if (!normalizedJsonInput.ok) return res.status(400).json({ error: normalizedJsonInput.error });
+    const formats = normalizedJsonInput.value.formats;
+
+    const validatedSearchConfig = validateConfigScrapeOptions(searchConfigInput, 'searchConfig', { unknownKeys: 'strip' });
     if (!validatedSearchConfig.ok) return res.status(400).json(validationErrorBody(validatedSearchConfig));
     const searchConfig = validatedSearchConfig.value;
 
@@ -2190,10 +2252,14 @@ router.post('/recordings/search', requireSignIn, async (req: AuthenticatedReques
       searchFormats = requestedFormats.length > 0 ? requestedFormats : [...DEFAULT_OUTPUT_FORMATS];
     }
 
+    const validatedJsonOptions = validateJsonOptions(normalizedJsonInput.value.jsonOptions, searchFormats, { unknownKeys: 'strip' });
+    if (!validatedJsonOptions.ok) return res.status(400).json({ error: validatedJsonOptions.error });
+    const jsonOptions = validatedJsonOptions.value;
+
     if (formatsRequireLlm(searchFormats)) {
       const llmValidationError = validateRequiredLlmConfig(
         readLlmConfig(req.body),
-        'The "summary" output format'
+        llmFormatsReason(searchFormats)
       );
       if (llmValidationError) {
         return res.status(400).json(llmValidationError);
@@ -2215,6 +2281,7 @@ router.post('/recordings/search', requireSignIn, async (req: AuthenticatedReques
         params: [],
         type: 'search',
         formats: searchFormats,
+        ...(jsonOptions ? { jsonOptions } : {}),
         ...(promptLlmProvider ? { promptLlmProvider } : {}),
         ...(promptLlmModel ? { promptLlmModel } : {}),
         ...(promptLlmApiKey ? { promptLlmApiKey: encrypt(promptLlmApiKey) } : {}),
