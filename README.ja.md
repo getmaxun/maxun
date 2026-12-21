@@ -52,18 +52,6 @@
 
 <tr>
 <td width="20%" align="center" valign="middle">
-<a href="https://proxy-seller.com/?partner=224ED2B5F5D24719">
-  <img src="https://github.com/user-attachments/assets/ac862778-464d-49ae-af7e-69712d9b74a4" alt="Proxy-Seller" width="300" height="150">
-</a>
-</td>
-<td width="80%" valign="middle">
-<a href="https://proxy-seller.com/?partner=224ED2B5F5D24719"><strong>Proxy-Seller</strong></a> は、あらゆるワークフローに対応する信頼性の高いプロキシインフラを提供します：プライベート住宅用、モバイル（4G/5G/LTE）、ISP、データセンターの IPv4/IPv6 プロキシで、すべて HTTP(S) と SOCKS5 に対応しています。220 以上のロケーションにまたがる 4,700 万以上の住宅用 IP を利用でき、必要な国、都市、ISP を正確にターゲティングでき、24 時間 365 日のサポートに支えられた 99.7% の稼働率を期待できます。
-<strong>割引：</strong><code>MAXUNDEV</code> - 15% オフ。
-</td>
-</tr>
-
-<tr>
-<td width="20%" align="center" valign="middle">
 <a href="https://byteful.com/?utm_source=github&utm_medium=github-sponsor&utm_campaign=maxun_github_sponsorship">
   <img src="https://github.com/user-attachments/assets/f3f7ea4a-a965-4ff9-aab6-8d257da3b18c" alt="Byteful" width="280" height="130">
 </a>
