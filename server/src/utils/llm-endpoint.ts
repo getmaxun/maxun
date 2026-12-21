@@ -163,8 +163,9 @@ export async function assertLlmBaseUrlAllowed(baseUrl?: unknown): Promise<void> 
  * and the two together cover both spellings.
  */
 export function guardLlmBaseUrl(baseUrl: string): string {
+  const normalized = normalize(baseUrl);
   try {
-    const hostname = new URL(baseUrl).hostname.replace(/^\[|\]$/g, '');
+    const hostname = new URL(normalized).hostname.replace(/^\[|\]$/g, '');
     if (net.isIP(hostname) && isLinkLocalIp(hostname)) {
       throw new Error(`Refusing to connect to link-local address (${hostname})`);
     }
@@ -172,5 +173,5 @@ export function guardLlmBaseUrl(baseUrl: string): string {
     if (error && /link-local/.test(error.message)) throw error;
   }
 
-  return baseUrl;
+  return normalized;
 }
