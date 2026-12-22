@@ -1702,7 +1702,8 @@ async function processQueuedRuns() {
     }
     const queuedRun = await Run.findOne({
       where: { status: 'queued' },
-      order: [['startedAt', 'ASC']],
+      // Older runs hold locale strings, which do not sort by date next to ISO ones: they go first.
+      order: [[literal(`"startedAt" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'`), 'ASC'], ['startedAt', 'ASC']],
     });
     consecutiveDbErrors = 0;
     if (!queuedRun) return;

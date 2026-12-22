@@ -51,10 +51,11 @@ describe('run timestamps', () => {
   });
 
   it("shows the viewer's own time", () => {
-    process.env.TZ = 'Asia/Kolkata';
-    assert.match(formatRunTimestamp('2026-12-22T09:30:00.000Z'), /\b(3|15):00:00/);
-    process.env.TZ = 'America/New_York';
-    assert.match(formatRunTimestamp('2026-12-22T09:30:00.000Z'), /4:30:00/);
+    const stored = '2026-12-22T09:30:00.000Z';
+    for (const timeZone of ['Asia/Kolkata', 'America/New_York']) {
+      process.env.TZ = timeZone;
+      assert.equal(formatRunTimestamp(stored), new Date(stored).toLocaleString(undefined, { timeZone }));
+    }
   });
 
   it('leaves timestamps of older runs as they were stored', () => {
@@ -75,5 +76,13 @@ describe('run timestamps', () => {
       '12/1/2026, 3:04:05 PM',
       '2026-12-22T09:30:00.000Z',
     ]);
+  });
+
+  it('reads the formats of other server locales', () => {
+    const expected = new Date(2026, 11, 22, 15, 4, 5).getTime();
+    for (const value of ['22/12/2026, 15:04:05', '12/22/2026, 15:04:05', '2026/12/22, 15:04:05', '2026-12-22, 3:04:05 p.m.']) {
+      assert.equal(parseRunTimestamp(value).getTime(), expected, value);
+    }
+    assert.equal(parseRunTimestamp('not a date').getTime(), 0);
   });
 });
