@@ -433,6 +433,44 @@
           "table_selected": "טבלת Airtable נבחרה בהצלחה",
           "integration_removed": "שילוב Airtable הוסר בהצלחה"
         }
+      },
+      "taskade": {
+        "title": "שלב עם Taskade",
+        "descriptions": {
+          "sync_info": "אם תפעיל אפשרות זו, בכל פעם שרובוט זה מריץ משימה בהצלחה, כל שורה שנלכדה תתווסף כמשימה לפרויקט Taskade שלך.",
+          "token_help": "צור אסימון גישה אישי ב-Taskade בכתובת",
+          "connected": "התחברת בהצלחה ל-Taskade. כעת תוכל לבחור את סביבת העבודה והפרויקט לשילוב."
+        },
+        "alerts": {
+          "success": {
+            "title": "פרויקט Taskade שולב בהצלחה",
+            "content": "בכל פעם שרובוט זה יוצר ריצה מוצלחת, השורות שנלכדו מתווספות כמשימות לפרויקט {{projectName}} שלך. אתה יכול לבדוק עדכונים",
+            "here": "כאן"
+          }
+        },
+        "buttons": {
+          "connect": "התחבר עם Taskade",
+          "fetch_workspaces": "הבא סביבות עבודה של Taskade",
+          "remove_integration": "הסר שילוב",
+          "submit": "בחר פרויקט"
+        },
+        "fields": {
+          "token": "אסימון גישה אישי של Taskade",
+          "select_workspace": "בחר סביבת עבודה של Taskade",
+          "select_project": "בחר פרויקט Taskade"
+        },
+        "errors": {
+          "connect_error": "שגיאה בהתחברות ל-Taskade: {{message}}",
+          "fetch_error": "שגיאה בקבלת סביבות עבודה של Taskade: {{message}}",
+          "fetch_projects_error": "שגיאה בקבלת פרויקטים של Taskade: {{message}}",
+          "update_error": "שגיאה בעדכון פרויקט Taskade: {{message}}",
+          "remove_error": "שגיאה בהסרת השילוב עם Taskade: {{message}}"
+        },
+        "notifications": {
+          "connected": "Taskade חובר בהצלחה",
+          "project_selected": "פרויקט Taskade נבחר בהצלחה",
+          "integration_removed": "שילוב Taskade הוסר בהצלחה"
+        }
       }
     },
     "robot_duplication": {

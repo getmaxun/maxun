@@ -2,12 +2,13 @@ import { Router, Request, Response } from "express";
 import User from "../models/User";
 import Robot from "../models/Robot";
 import jwt from "jsonwebtoken";
-import { hashPassword, comparePassword } from "../utils/auth";
+import { hashPassword, comparePassword, encrypt, safeDecrypt } from "../utils/auth";
 import { requireSignIn } from "../middlewares/auth";
 import { genAPIKey } from "../utils/api";
 import { google } from "googleapis";
 import { capture } from "../utils/analytics";
 import crypto from 'crypto';
+import { listTaskadeFolders, listTaskadeProjects, listTaskadeWorkspaces, TaskadeApiError } from "../workflow-management/integrations/taskade-api";
 
 declare module "express-session" {
   interface SessionData {
@@ -941,4 +942,146 @@ router.get("/airtable/tables", requireSignIn, async (req: Request, res) => {
   }
 });
 
+// Taskade integration (personal access token)
+// A Taskade API message is safe to show. Any other failure is logged and answered with a generic message.
+const sendTaskadeError = (res: Response, error: any, action: string) => {
+  if (error instanceof TaskadeApiError) {
+    const status = error.status && error.status >= 400 && error.status < 500 ? 400 : 502;
+    return res.status(status).json({ message: error.message });
+  }
+  console.error(`Taskade ${action} error:`, error);
+  return res.status(500).json({ message: `Could not ${action}. Check the server log.` });
+};
 
+const findOwnedRobot = (robotId: unknown, userId: string | undefined) => {
+  if (!robotId || !userId) return null;
+  return Robot.findOne({
+    where: { "recording_meta.id": String(robotId), userId },
+  });
+};
+
+// Save a Taskade personal access token for a robot after checking that it works
+router.post("/taskade/connect", requireSignIn, async (req: Request, res) => {
+  const authenticatedReq = req as AuthenticatedRequest;
+  const { robotId, token } = req.body;
+  if (!robotId || typeof token !== "string" || !token.trim()) {
+    return res.status(400).json({ message: "Robot ID and Taskade token are required" });
+  }
+
+  try {
+    const robot = await findOwnedRobot(robotId, authenticatedReq.user?.id);
+    if (!robot) {
+      return res.status(404).json({ message: "Robot not found" });
+    }
+
+    await listTaskadeWorkspaces(token.trim());
+
+    await robot.update({
+      taskade_access_token: encrypt(token.trim()),
+      taskade_project_id: null,
+      taskade_project_name: null,
+    });
+
+    res.json({ message: "Taskade connected successfully" });
+  } catch (error: any) {
+    sendTaskadeError(res, error, "connect Taskade");
+  }
+});
+
+// Get the workspace folders of the saved token, as "Workspace / Folder"
+router.get("/taskade/workspaces", requireSignIn, async (req: Request, res) => {
+  const authenticatedReq = req as AuthenticatedRequest;
+  try {
+    const robot = await findOwnedRobot(req.query.robotId, authenticatedReq.user?.id);
+    if (!robot?.taskade_access_token) {
+      return res.status(400).json({ message: "Robot not connected to Taskade" });
+    }
+
+    res.json(await listTaskadeFolders(safeDecrypt(robot.taskade_access_token)));
+  } catch (error: any) {
+    sendTaskadeError(res, error, "load Taskade workspaces");
+  }
+});
+
+// Get the projects of a Taskade workspace folder
+router.get("/taskade/projects", requireSignIn, async (req: Request, res) => {
+  const authenticatedReq = req as AuthenticatedRequest;
+  const { robotId, workspaceId } = req.query;
+  if (!robotId || !workspaceId) {
+    return res.status(400).json({ message: "Robot ID and workspace ID are required" });
+  }
+
+  try {
+    const robot = await findOwnedRobot(robotId, authenticatedReq.user?.id);
+    if (!robot?.taskade_access_token) {
+      return res.status(400).json({ message: "Robot not connected to Taskade" });
+    }
+
+    res.json(await listTaskadeProjects(safeDecrypt(robot.taskade_access_token), String(workspaceId)));
+  } catch (error: any) {
+    sendTaskadeError(res, error, "load Taskade projects");
+  }
+});
+
+// Save the Taskade project that receives the rows of each run
+router.post("/taskade/update", requireSignIn, async (req: Request, res) => {
+  const authenticatedReq = req as AuthenticatedRequest;
+  const { robotId, projectId, projectName } = req.body;
+  if (!robotId || !projectId) {
+    return res.status(400).json({ message: "Robot ID and project ID are required" });
+  }
+
+  try {
+    const robot = await findOwnedRobot(robotId, authenticatedReq.user?.id);
+    if (!robot?.taskade_access_token) {
+      return res.status(400).json({ message: "Robot not connected to Taskade" });
+    }
+
+    await robot.update({
+      taskade_project_id: String(projectId),
+      taskade_project_name: projectName ? String(projectName) : null,
+    });
+
+    capture("maxun-oss-taskade-integration-created", {
+      user_id: authenticatedReq.user?.id,
+      robot_id: robotId,
+      created_at: new Date().toISOString(),
+    });
+
+    res.json({ message: "Taskade project updated successfully" });
+  } catch (error: any) {
+    sendTaskadeError(res, error, "save the Taskade project");
+  }
+});
+
+// Remove Taskade integration
+router.post("/taskade/remove", requireSignIn, async (req: Request, res) => {
+  const authenticatedReq = req as AuthenticatedRequest;
+  const { robotId } = req.body;
+  if (!robotId) {
+    return res.status(400).json({ message: "Robot ID is required" });
+  }
+
+  try {
+    const robot = await findOwnedRobot(robotId, authenticatedReq.user?.id);
+    if (!robot) {
+      return res.status(404).json({ message: "Robot not found" });
+    }
+
+    await robot.update({
+      taskade_access_token: null,
+      taskade_project_id: null,
+      taskade_project_name: null,
+    });
+
+    capture("maxun-oss-taskade-integration-removed", {
+      user_id: authenticatedReq.user?.id,
+      robot_id: robotId,
+      deleted_at: new Date().toISOString(),
+    });
+
+    res.json({ message: "Taskade integration removed successfully" });
+  } catch (error: any) {
+    sendTaskadeError(res, error, "remove the Taskade integration");
+  }
+});
