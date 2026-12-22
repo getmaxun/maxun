@@ -2,6 +2,7 @@ import { google } from "googleapis";
 import logger from "../../logger";
 import Run from "../../models/Run";
 import Robot from "../../models/Robot";
+import { toSheetRows } from "../../utils/sheetRows";
 
 interface GoogleSheetUpdateTask {
   robotId: string;
@@ -331,8 +332,7 @@ export async function writeDataToSheet(
       return;
     }
 
-    const expectedHeaders = Object.keys(data[0]);
-    const rows = data.map(item => Object.values(item));
+    const { headers: expectedHeaders, rows } = toSheetRows(data);
 
     const existingHeaders = 
       checkResponse.data.values && 
