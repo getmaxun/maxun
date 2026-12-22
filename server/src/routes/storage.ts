@@ -1232,7 +1232,7 @@ router.put('/runs/:id', requireSignIn, async (req: AuthenticatedRequest, res) =>
           name: recording.recording_meta.name,
           robotId: recording.id,
           robotMetaId: recording.recording_meta.id,
-          startedAt: new Date().toLocaleString(),
+          startedAt: new Date().toISOString(),
           finishedAt: '',
           browserId: browserId,
           interpreterSettings: { ...req.body, formats: interpreterFormats },
@@ -1271,7 +1271,7 @@ router.put('/runs/:id', requireSignIn, async (req: AuthenticatedRequest, res) =>
         try {
           await Run.update({
             status: 'failed',
-            finishedAt: new Date().toLocaleString(),
+            finishedAt: new Date().toISOString(),
             log: 'Failed to queue execution job'
           }, { where: { runId: runId } });
           
@@ -1297,7 +1297,7 @@ router.put('/runs/:id', requireSignIn, async (req: AuthenticatedRequest, res) =>
         name: recording.recording_meta.name,
         robotId: recording.id,
         robotMetaId: recording.recording_meta.id,
-        startedAt: new Date().toLocaleString(),
+        startedAt: new Date().toISOString(),
         finishedAt: '',
         browserId,
         interpreterSettings: { ...req.body, formats: interpreterFormats },
@@ -1460,7 +1460,7 @@ router.post('/runs/run/:id', requireSignIn, async (req: AuthenticatedRequest, re
     if (run) {
       await run.update({
         status: 'failed',
-        finishedAt: new Date().toLocaleString(),
+        finishedAt: new Date().toISOString(),
       });
     }
     logger.log('info', `Error while running a robot with id: ${req.params.id} - ${message}`);
@@ -1646,7 +1646,7 @@ router.post('/runs/abort/:id', requireSignIn, async (req: AuthenticatedRequest, 
     if (isQueued) {
       await run.update({
         status: 'aborted',
-        finishedAt: new Date().toLocaleString(),
+        finishedAt: new Date().toISOString(),
         log: 'Run aborted while queued'
       });
       
@@ -1724,7 +1724,7 @@ async function processQueuedRuns() {
       if (!recording) {
         await queuedRun.update({
           status: 'failed',
-          finishedAt: new Date().toLocaleString(),
+          finishedAt: new Date().toISOString(),
           log: 'Recording not found'
         });
         return;
@@ -1753,7 +1753,7 @@ async function processQueuedRuns() {
         logger.log('error', `Failed to create browser for queued run: ${browserError.message}`);
         await queuedRun.update({
           status: 'failed',
-          finishedAt: new Date().toLocaleString(),
+          finishedAt: new Date().toISOString(),
           log: `Failed to create browser: ${browserError.message}`
         });
       }
@@ -1818,7 +1818,7 @@ export async function recoverOrphanedRuns() {
             
             await run.update({
               status: 'failed',
-              finishedAt: new Date().toLocaleString(),
+              finishedAt: new Date().toISOString(),
               log: runData.log ? `${runData.log}\n${crashRecoveryMessage}` : crashRecoveryMessage
             });
             
@@ -1931,7 +1931,7 @@ export async function recoverStuckRunningRuns() {
 
           await run.update({
             status: 'failed',
-            finishedAt: new Date().toLocaleString(),
+            finishedAt: new Date().toISOString(),
             log: runData.log ? `${runData.log}\n${message}` : message,
           });
           recoveredStatus = 'failed';
@@ -1943,7 +1943,7 @@ export async function recoverStuckRunningRuns() {
               runId: runData.runId,
               robotMetaId: runData.robotMetaId,
               status: recoveredStatus,
-              finishedAt: new Date().toLocaleString(),
+              finishedAt: new Date().toISOString(),
               recovered: true,
               message: recoveredStatus === 'queued'
                 ? 'Run was stuck and has been automatically re-queued for retry'
@@ -2447,7 +2447,7 @@ router.post('/runs/document-run/:id', requireSignIn, async (req: AuthenticatedRe
     }
 
     const runId = uuid();
-    const now = new Date().toLocaleString();
+    const now = new Date().toISOString();
 
     await Run.create({
       status: 'running',
@@ -2503,7 +2503,7 @@ router.post('/runs/document-parse-run/:id', requireSignIn, async (req: Authentic
     }
 
     const runId = uuid();
-    const now = new Date().toLocaleString();
+    const now = new Date().toISOString();
 
     await Run.create({
       status: 'running',

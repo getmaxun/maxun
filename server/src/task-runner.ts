@@ -160,7 +160,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       const recording = await Robot.findOne({ where: { 'recording_meta.id': plainRun.robotMetaId }, raw: true });
       if (!recording) {
         logger.log('error', `Robot not found for document run ${data.runId}`);
-        await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: 'Robot not found' });
+        await run.update({ status: 'failed', finishedAt: new Date().toISOString(), log: 'Robot not found' });
         return;
       }
       const { executeDocumentRun } = await import('./utils/document/executeDocumentRun');
@@ -173,7 +173,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       const recording = await Robot.findOne({ where: { 'recording_meta.id': plainRun.robotMetaId }, raw: true });
       if (!recording) {
         logger.log('error', `Robot not found for document-parse run ${data.runId}`);
-        await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: 'Robot not found' });
+        await run.update({ status: 'failed', finishedAt: new Date().toISOString(), log: 'Robot not found' });
         return;
       }
       const { executeDocumentParseRun } = await import('./utils/document/executeDocumentParseRun');
@@ -357,7 +357,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
             throw noScrapeOutputError(formats);
           }
 
-          const finishedAt = new Date().toLocaleString();
+          const finishedAt = new Date().toISOString();
           const [stillRunningCount] = await Run.update(
             { log: `${formats.join(', ').toUpperCase()} conversion completed successfully`, hasChanges: false },
             { where: { id: run.id, status: 'running' } },
@@ -415,7 +415,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
           }
 
           try {
-            const webhookPayload: any = { runId: data.runId, robotId: plainRun.robotMetaId, robotName: recording.recording_meta.name, status: 'success', finishedAt: new Date().toLocaleString() };
+            const webhookPayload: any = { runId: data.runId, robotId: plainRun.robotMetaId, robotName: recording.recording_meta.name, status: 'success', finishedAt: new Date().toISOString() };
             if (serializableOutput.markdown) webhookPayload.markdown = serializableOutput.markdown[0]?.content || '';
             if (serializableOutput.html) webhookPayload.html = serializableOutput.html[0]?.content || '';
             if (serializableOutput.links) webhookPayload.links = serializableOutput.links;
@@ -431,9 +431,9 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
 
         } catch (error: any) {
           logger.log('error', `Scrape conversion failed for run ${data.runId}: ${error.message}`);
-          await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: `Conversion failed: ${error.message}` });
+          await run.update({ status: 'failed', finishedAt: new Date().toISOString(), log: `Conversion failed: ${error.message}` });
           try {
-            const failureData = { runId: data.runId, robotMetaId: plainRun.robotMetaId, robotName: recording.recording_meta.name, status: 'failed', finishedAt: new Date().toLocaleString() };
+            const failureData = { runId: data.runId, robotMetaId: plainRun.robotMetaId, robotName: recording.recording_meta.name, status: 'failed', finishedAt: new Date().toISOString() };
             serverIo.of(browserId).emit('run-completed', failureData);
             serverIo.of('/queued-run').to(`user-${data.userId}`).emit('run-completed', failureData);
           } catch (_) {}
@@ -454,7 +454,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       await run.update({ status: 'running', log: 'Workflow execution started' });
 
       try {
-        const startedData = { runId: data.runId, robotMetaId: plainRun.robotMetaId, robotName: recording.recording_meta.name, status: 'running', startedAt: new Date().toLocaleString() };
+        const startedData = { runId: data.runId, robotMetaId: plainRun.robotMetaId, robotName: recording.recording_meta.name, status: 'running', startedAt: new Date().toISOString() };
         serverIo.of(browserId).emit('run-started', startedData);
         serverIo.of('/queued-run').to(`user-${data.userId}`).emit('run-started', startedData);
       } catch (socketError: any) {
@@ -553,7 +553,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
         return;
       }
 
-      const finishedAt = new Date().toLocaleString();
+      const finishedAt = new Date().toISOString();
       const [finalizedCount] = await Run.update({
         status: 'success',
         finishedAt,
@@ -587,7 +587,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       try {
         await sendWebhook(plainRun.robotMetaId, 'run_completed', {
           robot_id: plainRun.robotMetaId, run_id: data.runId, robot_name: recording.recording_meta.name, status: 'success',
-          started_at: plainRun.startedAt, finished_at: new Date().toLocaleString(),
+          started_at: plainRun.startedAt, finished_at: new Date().toISOString(),
           extracted_data: {
             captured_texts: Object.keys(categorizedOutput.scrapeSchema || {}).length > 0 ? Object.entries(categorizedOutput.scrapeSchema).reduce((acc, [name, value]) => { acc[name] = Array.isArray(value) ? value : [value]; return acc; }, {} as Record<string, any[]>) : {},
             captured_lists: categorizedOutput.scrapeList,
@@ -618,13 +618,13 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
         }
       } catch (_) {}
 
-      await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: `Failed: ${executionError.message}`, isPartial: partialDataExtracted });
+      await run.update({ status: 'failed', finishedAt: new Date().toISOString(), log: `Failed: ${executionError.message}`, isPartial: partialDataExtracted });
 
       const plainRun = (run as any).toJSON();
       const recording = await Robot.findOne({ where: { 'recording_meta.id': run.robotMetaId }, raw: true });
 
       try {
-        const failureData = { runId: data.runId, robotMetaId: plainRun.robotMetaId, robotName: recording ? recording.recording_meta.name : 'Unknown Robot', status: 'failed', finishedAt: new Date().toLocaleString(), hasPartialData: partialDataExtracted };
+        const failureData = { runId: data.runId, robotMetaId: plainRun.robotMetaId, robotName: recording ? recording.recording_meta.name : 'Unknown Robot', status: 'failed', finishedAt: new Date().toISOString(), hasPartialData: partialDataExtracted };
         serverIo.of(browserId).emit('run-completed', failureData);
         serverIo.of('/queued-run').to(`user-${data.userId}`).emit('run-completed', failureData);
       } catch (_) {}
@@ -632,7 +632,7 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
       try {
         await sendWebhook(plainRun.robotMetaId, 'run_failed', {
           robot_id: plainRun.robotMetaId, run_id: data.runId, robot_name: recording ? recording.recording_meta.name : 'Unknown Robot',
-          status: 'failed', started_at: plainRun.startedAt, finished_at: new Date().toLocaleString(),
+          status: 'failed', started_at: plainRun.startedAt, finished_at: new Date().toISOString(),
           error: { message: executionError.message, stack: executionError.stack, type: 'ExecutionError' },
           partial_data_extracted: partialDataExtracted, metadata: { browser_id: plainRun.browserId, user_id: data.userId }
         });
@@ -651,17 +651,17 @@ async function processRunExecution(data: ExecuteRunData): Promise<void> {
     try {
       const run = await Run.findOne({ where: { runId: data.runId } });
       if (run) {
-        await run.update({ status: 'failed', finishedAt: new Date().toLocaleString(), log: `Failed: ${errorMessage}` });
+        await run.update({ status: 'failed', finishedAt: new Date().toISOString(), log: `Failed: ${errorMessage}` });
         const recording = await Robot.findOne({ where: { 'recording_meta.id': run.robotMetaId }, raw: true });
         try {
           await sendWebhook(run.robotMetaId, 'run_failed', {
             robot_id: run.robotMetaId, run_id: data.runId, robot_name: recording ? recording.recording_meta.name : 'Unknown Robot',
-            status: 'failed', started_at: run.startedAt, finished_at: new Date().toLocaleString(),
+            status: 'failed', started_at: run.startedAt, finished_at: new Date().toISOString(),
             error: { message: errorMessage }, metadata: { browser_id: run.browserId, user_id: data.userId }
           });
         } catch (_) {}
         try {
-          serverIo.of(run.browserId).emit('run-completed', { runId: data.runId, robotMetaId: run.robotMetaId, robotName: recording ? recording.recording_meta.name : 'Unknown Robot', status: 'failed', finishedAt: new Date().toLocaleString() });
+          serverIo.of(run.browserId).emit('run-completed', { runId: data.runId, robotMetaId: run.robotMetaId, robotName: recording ? recording.recording_meta.name : 'Unknown Robot', status: 'failed', finishedAt: new Date().toISOString() });
           serverIo.of('/queued-run').to(`user-${data.userId}`).emit('run-completed', { runId: data.runId, status: 'failed' });
         } catch (_) {}
       }
@@ -691,17 +691,17 @@ async function abortRun(runId: string, userId: string): Promise<void> {
     const hasData = await flushReloadAndCheckPartialOutput(run, browser);
 
     if (!browser) {
-      await run.update({ status: 'aborted', finishedAt: new Date().toLocaleString(), log: 'Aborted: Browser not found or already closed', isPartial: hasData });
+      await run.update({ status: 'aborted', finishedAt: new Date().toISOString(), log: 'Aborted: Browser not found or already closed', isPartial: hasData });
       if (hasData) await triggerIntegrationUpdates(runId, plainRun.robotMetaId);
-      try { serverIo.of(plainRun.browserId).emit('run-aborted', { runId, robotName, status: 'aborted', finishedAt: new Date().toLocaleString() }); } catch (_) {}
+      try { serverIo.of(plainRun.browserId).emit('run-aborted', { runId, robotName, status: 'aborted', finishedAt: new Date().toISOString() }); } catch (_) {}
       return;
     }
 
-    await run.update({ status: 'aborted', finishedAt: new Date().toLocaleString(), log: 'Run aborted by user', isPartial: hasData });
+    await run.update({ status: 'aborted', finishedAt: new Date().toISOString(), log: 'Run aborted by user', isPartial: hasData });
 
     if (hasData) await triggerIntegrationUpdates(runId, plainRun.robotMetaId);
 
-    try { serverIo.of(plainRun.browserId).emit('run-aborted', { runId, robotName, status: 'aborted', finishedAt: new Date().toLocaleString() }); } catch (_) {}
+    try { serverIo.of(plainRun.browserId).emit('run-aborted', { runId, robotName, status: 'aborted', finishedAt: new Date().toISOString() }); } catch (_) {}
 
     try {
       await new Promise(resolve => setTimeout(resolve, 500));

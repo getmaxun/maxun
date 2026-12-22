@@ -271,7 +271,7 @@ if (require.main === module) {
 
                 await run.update({
                   status: 'failed',
-                  finishedAt: new Date().toLocaleString(),
+                  finishedAt: new Date().toISOString(),
                   log: 'Process interrupted during execution - partial data preserved',
                   serializableOutput: {
                     scrapeSchema: limitedData.scrapeSchemaOutput,

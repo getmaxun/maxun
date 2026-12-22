@@ -16,6 +16,7 @@ import { handleRunRecording } from "./record";
 import { WorkflowEnricher } from "../sdk/workflowEnricher";
 import { cancelScheduledWorkflow, scheduleWorkflow } from '../storage/schedule';
 import { encrypt } from '../utils/auth';
+import { parseRunTimestamp } from "../../../src/helpers/runTimestamps";
 import { computeNextRun, buildCronExpression, ScheduleValidationError } from "../utils/schedule";
 import {
     DEFAULT_OUTPUT_FORMATS,
@@ -902,8 +903,9 @@ router.get("/sdk/robots/:id/runs", requireAPIKey, async (req: AuthenticatedReque
             where: {
                 robotMetaId: robot.recording_meta.id
             },
-            order: [['startedAt', 'DESC']]
         });
+        // Sorted here because older runs hold locale strings, which do not sort by date as text.
+        runs.sort((a: any, b: any) => parseRunTimestamp(b.startedAt).getTime() - parseRunTimestamp(a.startedAt).getTime());
 
         return res.status(200).json({
             data: runs.map((run: any) => ({ ...run, serializableOutput: withSnakeCaseOutput(run.serializableOutput) }))
