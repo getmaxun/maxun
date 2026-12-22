@@ -10,7 +10,7 @@ i18n
   .init({
     fallbackLng: 'en',
     debug: import.meta.env.DEV,
-    supportedLngs: ['en', 'es', 'ja', 'zh', 'de', 'tr', 'ko', 'he', 'az', 'ar'],
+    supportedLngs: ['en', 'es', 'ja', 'zh', 'zh-TW', 'de', 'tr', 'ko', 'he', 'az', 'ar'],
     interpolation: {
       escapeValue: false, // React already escapes
     },
