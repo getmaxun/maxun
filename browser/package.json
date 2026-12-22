@@ -9,7 +9,7 @@
         "dev": "ts-node server.ts"
     },
     "dependencies": {
-        "playwright": "1.65.1",
+        "playwright": "1.66.1",
         "playwright-extra": "^4.3.6",
         "puppeteer-extra-plugin-stealth": "^2.11.2"
     },
