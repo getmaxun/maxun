@@ -98,6 +98,15 @@ test('applies one limit across table and non-table rows', async () => {
   assert.equal((await scrapeOn(html, { listSelector: 'table', fields, limit: 1 })).length, 1);
 });
 
+test('an empty non-table row does not borrow the table row value', async () => {
+  const fields = {
+    name: { selector: 'td.name', attribute: 'innerText', filter: { type: 'contains', value: 'Apple' } },
+    note: { selector: 'p.note', attribute: 'innerText' },
+  };
+  const html = '<table><tbody><tr><td class="name">Apple</td></tr></tbody></table>';
+  assert.deepEqual(await scrapeOn(html, { listSelector: 'table', fields, limit: 10 }), [{ name: 'Apple' }]);
+});
+
 test('a missing field named like an object method counts as empty', async () => {
   const fields = {
     text: { selector: 'a', attribute: 'innerText' },

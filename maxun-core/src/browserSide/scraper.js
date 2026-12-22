@@ -1482,10 +1482,12 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
           }
         }
 
+        // an empty record must not pick up the table row's filtered value.
+        const hasOwnValue = Object.keys(record).length > 0;
         readFilteredFields(record, nonTableFields, (selector) =>
           tryFallbackSelector(container, selector.split(/(?:>>|:>>)/).slice(-1)[0])
         );
-        if (Object.keys(record).length > 0 && matchesFilters(record)) {
+        if (hasOwnValue && matchesFilters(record)) {
           nonTableData.push(record);
         }
       }
