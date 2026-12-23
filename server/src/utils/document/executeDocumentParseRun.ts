@@ -16,7 +16,7 @@ export async function executeDocumentParseRun(
   const robotMeta = recording.recording_meta;
   const robotRecording = recording.recording;
   const runId = run.runId;
-  const finishedAt = new Date().toLocaleString();
+  const finishedAt = new Date().toISOString();
   const outputFormats: OutputFormats[] = Array.isArray(robotRecording.outputFormats)
     ? robotRecording.outputFormats
     : [];

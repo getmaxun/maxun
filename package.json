@@ -109,6 +109,7 @@
     "build:server": "tsc -p server/tsconfig.json",
     "preview": "vite preview",
     "lint": "./node_modules/.bin/eslint .",
+    "test": "cross-env TS_NODE_PROJECT=server/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test tests/*.test.ts",
     "migrate": "sequelize-cli db:migrate",
     "migrate:undo": "sequelize-cli db:migrate:undo",
     "migrate:undo:all": "sequelize-cli db:migrate:undo:all",

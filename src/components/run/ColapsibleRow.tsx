@@ -13,6 +13,7 @@ import { Button } from "@mui/material";
 import { DeleteForever, KeyboardArrowDown, KeyboardArrowUp, Settings } from "@mui/icons-material";
 import { deleteRunFromStorage, getStoredRun } from "../../api/storage";
 import { columns, Data } from "./RunsTable";
+import { formatRunTimestamp } from "../../helpers/runTimestamps";
 import { RunContent } from "./RunContent";
 import { getUserById } from "../../api/auth";
 import { useTranslation } from "react-i18next";
@@ -202,7 +203,7 @@ export const CollapsibleRow = ({ row, handleDelete, isOpen, onToggleExpanded, cu
           if (value !== undefined) {
             return (
               <TableCell key={column.id} align={column.align}>
-                {value}
+                {column.id === 'startedAt' || column.id === 'finishedAt' ? formatRunTimestamp(value) : value}
               </TableCell>
             );
           } else {
