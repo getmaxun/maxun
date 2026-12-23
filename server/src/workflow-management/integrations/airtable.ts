@@ -461,8 +461,9 @@ export async function writeDataToAirtable(
           const sampleRow = processedData.find(row => field in row && row[field] !== '');
           if (sampleRow) {
             const sampleValue = sampleRow[field];
+            const options = getFieldOptions(inferFieldType(sampleValue), processedData.map(row => row[field]));
             try {
-              await createAirtableField(baseId, tableName, field, sampleValue, accessToken, tableId);
+              await createAirtableField(baseId, tableName, field, sampleValue, accessToken, tableId, options);
               console.log(`Successfully created field: ${field}`);
               await new Promise(resolve => setTimeout(resolve, 200));
             } catch (fieldError: any) {
@@ -473,7 +474,7 @@ export async function writeDataToAirtable(
       }
 
       console.log(`Appending all ${processedData.length} records to Airtable`);
-      const recordsToCreate = processedData.map(record => ({ fields: record }));
+      const recordsToCreate = processedData.map(record => ({ fields: arraysToText(record) }));
       
       const BATCH_SIZE = 10;
       for (let i = 0; i < recordsToCreate.length; i += BATCH_SIZE) {
@@ -578,6 +579,7 @@ async function createAirtableField(
   sampleValue: any,
   accessToken: string,
   tableId: string,
+  options?: Record<string, any>,
   retries = MAX_RETRIES
 ): Promise<void> {
   try {
@@ -587,7 +589,7 @@ async function createAirtableField(
     
     const response = await axios.post(
       `https://api.airtable.com/v0/meta/bases/${baseId}/tables/${tableId}/fields`,
-      { name: fieldName, type: fieldType },
+      { name: fieldName, type: fieldType, ...(options && { options }) },
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
     
@@ -596,7 +598,7 @@ async function createAirtableField(
   } catch (error: any) {
     if (retries > 0 && error.response?.status === 429) {
       await new Promise(resolve => setTimeout(resolve, BASE_API_DELAY));
-      return createAirtableField(baseId, tableName, fieldName, sampleValue, accessToken, tableId, retries - 1);
+      return createAirtableField(baseId, tableName, fieldName, sampleValue, accessToken, tableId, options, retries - 1);
     }
     
     if (error.response?.status === 422) {
@@ -615,11 +617,38 @@ function inferFieldType(value: any): string {
   if (typeof value === 'number') return 'number';
   if (typeof value === 'boolean') return 'checkbox';
   if (value instanceof Date) return 'dateTime';
-  if (Array.isArray(value)) {
-    return value.length > 0 && typeof value[0] === 'object' ? 'multipleRecordLinks' : 'multipleSelects';
-  }
+  if (Array.isArray(value)) return 'multilineText';
   if (typeof value === 'string' && isValidUrl(value)) return 'url';
   return 'singleLineText';
+}
+
+// Airtable rejects number and checkbox fields that are created without options
+function getFieldOptions(fieldType: string, values: any[]): Record<string, any> | undefined {
+  if (fieldType === 'number') return { precision: getNumberPrecision(values) };
+  if (fieldType === 'checkbox') return { icon: 'check', color: 'greenBright' };
+  return undefined;
+}
+
+// Decimal places needed to show every number in the column (Airtable allows 0-8)
+function getNumberPrecision(values: any[]): number {
+  let precision = 0;
+  for (const value of values) {
+    if (typeof value !== 'number') continue;
+    while (precision < 8 && Number(value.toFixed(precision)) !== value) precision++;
+  }
+  return precision;
+}
+
+// Lists such as crawled links are written as text, one item per line
+function arraysToText(record: Record<string, any>): Record<string, any> {
+  return Object.fromEntries(
+    Object.entries(record).map(([key, value]) => [
+      key,
+      Array.isArray(value)
+        ? value.map(item => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join('\n')
+        : value,
+    ])
+  );
 }
 
 function isValidUrl(str: string): boolean {
