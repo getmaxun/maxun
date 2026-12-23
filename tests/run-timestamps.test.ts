@@ -93,6 +93,8 @@ describe('run timestamps', () => {
     }
     assert.equal(parseRunTimestamp('12/01/2026, 3:04:05 pm').getTime(), new Date(2026, 0, 12, 15, 4, 5).getTime());
     assert.equal(parseRunTimestamp('12/01/2026, 3:04:05 PM').getTime(), new Date(2026, 11, 1, 15, 4, 5).getTime());
-    assert.equal(parseRunTimestamp('not a date').getTime(), 0);
+    for (const value of ['not a date', '2026-12-22Tinvalid', '']) {
+      assert.equal(parseRunTimestamp(value).getTime(), 0, value);
+    }
   });
 });
