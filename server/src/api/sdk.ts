@@ -903,8 +903,10 @@ router.get("/sdk/robots/:id/runs", requireAPIKey, async (req: AuthenticatedReque
             where: {
                 robotMetaId: robot.recording_meta.id
             },
+            order: [['startedAt', 'DESC']],
         });
-        // Sorted here because older runs hold locale strings, which do not sort by date as text.
+        // Sorted again because older runs hold locale strings, which do not sort by date as text.
+        // Dates that cannot be read keep the order of the query.
         runs.sort((a: any, b: any) => parseRunTimestamp(b.startedAt).getTime() - parseRunTimestamp(a.startedAt).getTime());
 
         return res.status(200).json({

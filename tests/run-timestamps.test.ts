@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import Module from 'node:module';
+import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { formatRunTimestamp, parseRunTimestamp } from '../src/helpers/runTimestamps';
 
@@ -10,9 +12,21 @@ afterEach(() => {
   else process.env.TZ = originalTimeZone;
 });
 
+/** Runs `action` while `require` returns the given stubs. */
+async function withStubs<T>(stubs: Record<string, unknown>, action: () => Promise<T>): Promise<T> {
+  const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
+  const load = loader._load;
+  loader._load = (request, ...rest) => (request in stubs ? stubs[request] : load(request, ...rest));
+  try {
+    return await action();
+  } finally {
+    loader._load = load;
+  }
+}
+
 /** Runs a document robot on a server in the given time zone and returns the stored finish time. */
 async function finishTimeStoredBy(timeZone: string): Promise<string> {
-  const stubs: Record<string, unknown> = {
+  const stubs = {
     '../../models/Run': {},
     '../../workflow-management/classes/DocumentInterpreter': {
       DocumentInterpreter: { extractData: async () => ({ data: {}, tabName: '', pageCount: 1, model: 'stub' }) },
@@ -22,11 +36,8 @@ async function finishTimeStoredBy(timeZone: string): Promise<string> {
     '../../logger': { info() {}, warn() {}, error() {} },
     './documentFile': { PDF_MIME_TYPE: 'application/pdf' },
   };
-  const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
-  const load = loader._load;
-  loader._load = (request, ...rest) => (request in stubs ? stubs[request] : load(request, ...rest));
 
-  try {
+  return withStubs(stubs, async () => {
     process.env.TZ = timeZone;
     const { executeDocumentRun } = require('../server/src/utils/document/executeDocumentRun');
     let stored = '';
@@ -34,9 +45,7 @@ async function finishTimeStoredBy(timeZone: string): Promise<string> {
     const io = { of: () => ({ to: () => ({ emit() {} }) }) };
     await executeDocumentRun({ recording_meta: { id: 'robot', name: 'robot' }, recording: {} }, run, 1, io);
     return stored;
-  } finally {
-    loader._load = load;
-  }
+  });
 }
 
 describe('run timestamps', () => {
@@ -96,5 +105,31 @@ describe('run timestamps', () => {
     for (const value of ['not a date', '2026-12-22Tinvalid', '']) {
       assert.equal(parseRunTimestamp(value).getTime(), 0, value);
     }
+  });
+
+  it('finds the previous run among older day-first timestamps', async () => {
+    const runs = [
+      { runId: 'older', finishedAt: '21/12/2026, 15:04:05' },
+      { runId: 'previous', finishedAt: '22/12/2026, 15:04:05' },
+    ];
+    const previous = await withStubs({ '../models/Run': { findAll: async () => runs } }, () => {
+      const { findPreviousSuccessfulRun } = require('../server/src/utils/run-comparison');
+      return findPreviousSuccessfulRun({ runId: 'current', finishedAt: '2026-12-24T09:30:00.000Z' });
+    });
+    assert.equal(previous?.runId, 'previous');
+  });
+
+  it('no server file writes a run time as a locale string', () => {
+    const root = join(__dirname, '../server/src');
+    const found = (readdirSync(root, { recursive: true }) as string[])
+      .filter((file) => file.endsWith('.ts'))
+      .flatMap((file) =>
+        readFileSync(join(root, file), 'utf8')
+          .split('\n')
+          .flatMap((line, index) =>
+            /(startedAt|finishedAt|started_at|finished_at|\bnow)\b.*toLocale/.test(line) ? [`${file}:${index + 1}`] : [],
+          ),
+      );
+    assert.deepEqual(found, []);
   });
 });
