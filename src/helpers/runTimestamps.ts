@@ -7,9 +7,11 @@ const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T/;
 export function parseRunTimestamp(value: string): Date {
   if (ISO_TIMESTAMP.test(value)) return new Date(value);
 
-  const text = (value || '').replace(/([ap])\.m\./i, '$1m');
-  const dayFirst = text.replace(/^(\d{1,2})\/(\d{1,2})\//, '$2/$1/');
-  const date = [/[ap]m/i.test(text) ? text : dayFirst, text]
+  const monthFirst = (value || '').replace(/\s/g, ' ').replace(/([ap])\. ?m\./, '$1m');
+  const dayFirst = monthFirst.replace(/\b(\d{1,2})\/(\d{1,2})\//, '$2/$1/');
+  // Only en-US style strings have an uppercase AM or PM; "3:04:05 pm" comes from day-first locales.
+  const candidates = /[AP]M/.test(monthFirst) ? [monthFirst, dayFirst] : [dayFirst, monthFirst];
+  const date = candidates
     .map((candidate) => new Date(candidate))
     .find((candidate) => !Number.isNaN(candidate.getTime()));
 

@@ -80,9 +80,19 @@ describe('run timestamps', () => {
 
   it('reads the formats of other server locales', () => {
     const expected = new Date(2026, 11, 22, 15, 4, 5).getTime();
-    for (const value of ['22/12/2026, 15:04:05', '12/22/2026, 15:04:05', '2026/12/22, 15:04:05', '2026-12-22, 3:04:05 p.m.']) {
+    for (const value of [
+      '12/22/2026, 3:04:05 PM',
+      '22/12/2026, 3:04:05 pm',
+      '22/12/2026, 15:04:05',
+      '12/22/2026, 15:04:05',
+      '15:04:05 22/12/2026',
+      '2026/12/22, 15:04:05',
+      '2026-12-22, 3:04:05 p.m.',
+    ]) {
       assert.equal(parseRunTimestamp(value).getTime(), expected, value);
     }
+    assert.equal(parseRunTimestamp('12/01/2026, 3:04:05 pm').getTime(), new Date(2026, 0, 12, 15, 4, 5).getTime());
+    assert.equal(parseRunTimestamp('12/01/2026, 3:04:05 PM').getTime(), new Date(2026, 11, 1, 15, 4, 5).getTime());
     assert.equal(parseRunTimestamp('not a date').getTime(), 0);
   });
 });
