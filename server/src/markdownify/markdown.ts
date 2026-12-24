@@ -235,7 +235,8 @@ export async function parseMarkdown(
 
 function isRelativeUrl(url: string): boolean {
   if (!url) return false;
-  return !url.includes("://") && !url.startsWith("mailto:") && !url.startsWith("data:") && !url.startsWith("tel:");
+  // Only a leading scheme makes a URL absolute: "://" may also appear later in a path or query.
+  return !/^[a-z][a-z0-9+.-]*:/i.test(url);
 }
 
 function getDomainFromUrl(url: string): string | null {
