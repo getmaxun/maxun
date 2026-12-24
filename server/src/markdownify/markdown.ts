@@ -83,8 +83,7 @@ const _turndown = (() => {
       if (!text) return "";
 
       let href = node.getAttribute("href").trim();
-      const normalizedHref = href.replace(/[\x00-\x1F\x7F-\x9F\s]/g, "").toLowerCase();
-      if (normalizedHref.startsWith("javascript:")) return text;
+      if (isJavascriptUrl(href)) return text;
 
       const _baseUrl = _als.getStore()?.baseUrl ?? null;
       if (_baseUrl && isRelativeUrl(href)) {
@@ -95,6 +94,8 @@ const _turndown = (() => {
       }
 
       href = unwrapRedirect(href);
+      // A redirect link can carry a javascript: target of its own.
+      if (isJavascriptUrl(href)) return text;
 
       const headingMatch = text.match(/^(#{1,6})\s+([\s\S]+)$/);
       if (headingMatch) {
@@ -231,6 +232,10 @@ export async function parseMarkdown(
       return "";
     }
   });
+}
+
+function isJavascriptUrl(url: string): boolean {
+  return url.replace(/[\x00-\x1F\x7F-\x9F\s]/g, "").toLowerCase().startsWith("javascript:");
 }
 
 function isRelativeUrl(url: string): boolean {

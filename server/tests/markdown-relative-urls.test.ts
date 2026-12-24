@@ -20,3 +20,10 @@ test('leaves links that already have a scheme unchanged', async () => {
     assert.equal(markdown, `[Contact](${href})`);
   }
 });
+
+test('drops a link whose redirect target is a javascript: URL', async () => {
+  for (const href of ['/url?q=javascript:alert(1)&next=https://example.org', 'https://www.google.com/url?q=javascript:alert(1)']) {
+    const markdown = await parseMarkdown(`<p><a href="${href}">Open</a></p>`, 'https://www.google.com/search');
+    assert.equal(markdown, 'Open');
+  }
+});
