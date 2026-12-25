@@ -29,3 +29,13 @@ test('includes fields that only appear in later rows', () => {
 test('keeps 0 and false', () => {
   assert.deepEqual(toSheetRows([{ count: 0, inStock: false, note: null }]).rows, [[0, false, '']]);
 });
+
+test('keeps the sheet column order and adds new fields at the end', () => {
+  const { headers, rows } = toSheetRows([{ price: '$5', name: 'Pen', stock: 3 }], ['name', 'rating', 'price']);
+  assert.deepEqual(headers, ['name', 'rating', 'price', 'stock']);
+  assert.deepEqual(rows, [['Pen', '', '$5', 3]]);
+});
+
+test('leaves a missing field empty when its name is an object method', () => {
+  assert.deepEqual(toSheetRows([{ toString: 'a' }, {}]).rows, [['a'], ['']]);
+});
