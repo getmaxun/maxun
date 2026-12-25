@@ -906,7 +906,10 @@ router.get("/sdk/robots/:id/runs", requireAPIKey, async (req: AuthenticatedReque
         });
 
         return res.status(200).json({
-            data: runs.map((run: any) => ({ ...run, serializableOutput: withSnakeCaseOutput(run.serializableOutput) }))
+            data: runs.map((run) => {
+                const plainRun: any = run.toJSON();
+                return { ...plainRun, serializableOutput: withSnakeCaseOutput(plainRun.serializableOutput) };
+            })
         });
     } catch (error: any) {
         logger.error("[SDK] Error getting runs:", error);
