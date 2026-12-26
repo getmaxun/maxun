@@ -194,14 +194,14 @@ async function triggerIntegrationUpdates(runId: string, robotMetaId: string): Pr
       robotId: robotMetaId,
       runId: runId,
       status: 'pending',
-      retries: 5,
+      retries: 0,
     });
 
     addAirtableUpdateTask(runId, {
       robotId: robotMetaId,
       runId: runId,
       status: 'pending',
-      retries: 5,
+      retries: 0,
     });
 
     withTimeout(processAirtableUpdates(), 65000, 'Airtable update')

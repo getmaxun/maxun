@@ -8,6 +8,7 @@ interface GoogleSheetUpdateTask {
   runId: string;
   status: 'pending' | 'completed' | 'failed';
   retries: number;
+  written?: string[]; // spreadsheet and tab pairs already appended, skipped on a retry
 }
 
 interface SerializableOutput {
@@ -41,7 +42,7 @@ export function addGoogleSheetUpdateTask(runId: string, task: GoogleSheetUpdateT
   return true;
 }
 
-export async function updateGoogleSheet(robotId: string, runId: string) {
+export async function updateGoogleSheet(robotId: string, runId: string, written: string[] = []) {
   try {
     const run = await Run.findOne({ where: { runId } });
 
@@ -80,7 +81,7 @@ export async function updateGoogleSheet(robotId: string, runId: string) {
               spreadsheetId,
               `Schema - ${groupName}`,
               schemaArray,
-              plainRobot
+              plainRobot, written
             );
           }
         }
@@ -94,7 +95,7 @@ export async function updateGoogleSheet(robotId: string, runId: string) {
               spreadsheetId,
               `List - ${listName}`,
               listArray,
-              plainRobot
+              plainRobot, written
             );
           }
         }
@@ -110,7 +111,7 @@ export async function updateGoogleSheet(robotId: string, runId: string) {
             spreadsheetId,
             'Markdown',
             markdownData,
-            plainRobot
+            plainRobot, written
           );
         }
 
@@ -125,7 +126,7 @@ export async function updateGoogleSheet(robotId: string, runId: string) {
             spreadsheetId,
             'HTML',
             htmlData,
-            plainRobot
+            plainRobot, written
           );
         }
 
@@ -138,7 +139,7 @@ export async function updateGoogleSheet(robotId: string, runId: string) {
               spreadsheetId,
               `Crawl - ${crawlName}`,
               crawlArray,
-              plainRobot
+              plainRobot, written
             );
           }
         }
@@ -160,7 +161,7 @@ export async function updateGoogleSheet(robotId: string, runId: string) {
               spreadsheetId,
               'Search Results',
               searchData,
-              plainRobot
+              plainRobot, written
             );
           }
         }
@@ -178,7 +179,7 @@ export async function updateGoogleSheet(robotId: string, runId: string) {
           spreadsheetId,
           'Screenshot',
           screenshots,
-          plainRobot
+          plainRobot, written
         );
       }
       
@@ -197,10 +198,14 @@ async function processOutputType(
   spreadsheetId: string, 
   outputType: string, 
   outputData: any[], 
-  robotConfig: any
+  robotConfig: any,
+  written: string[]
 ) {
   const data = outputData;
   const sheetName = outputType;
+
+  const destination = JSON.stringify([spreadsheetId, sheetName]);
+  if (written.includes(destination)) return;
 
   if (!Array.isArray(data) || data.length === 0) {
     console.log(`No data to write for ${sheetName}. Skipping.`);
@@ -219,6 +224,7 @@ async function processOutputType(
   });
 
   await writeDataToSheet(robotId, spreadsheetId, formattedData, sheetName, robotConfig);
+  written.push(destination);
   console.log(`Data written to ${sheetName} sheet for ${outputType} data`);
 }
 
@@ -401,13 +407,13 @@ export const processGoogleSheetUpdates = async () => {
       if (task.status === 'pending') {
         hasPendingTasks = true;
         try {
-          await updateGoogleSheet(task.robotId, task.runId);
+          await updateGoogleSheet(task.robotId, task.runId, (task.written ??= []));
           console.log(`Successfully updated Google Sheet for runId: ${runId}`);
           delete googleSheetUpdateTasks[runId];
         } catch (error: any) {
           console.error(`Failed to update Google Sheets for run ${task.runId}:`, error);
           if (task.retries < MAX_RETRIES) {
-            googleSheetUpdateTasks[runId].retries += 1;
+            task.retries += 1;
             console.log(`Retrying task for runId: ${runId}, attempt: ${task.retries}`);
           } else {
             console.log(`Max retries reached for runId: ${runId}. Removing task.`);
@@ -429,6 +435,13 @@ export const processGoogleSheetUpdates = async () => {
     }
 
     console.log('Google Sheets processing completed or timed out');
+
+    // The window ran out with work left: start a new one. Retries per task stay limited.
+    if (Object.values(googleSheetUpdateTasks).some(task => task.status === 'pending')) {
+      setTimeout(() => {
+        processGoogleSheetUpdates().catch(error => logger.log('error', `Google Sheets processing failed: ${error.message}`));
+      }, 0);
+    }
   } finally {
     isProcessingGoogleSheets = false;
   }
