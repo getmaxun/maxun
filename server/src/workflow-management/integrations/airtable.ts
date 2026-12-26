@@ -9,7 +9,7 @@ interface AirtableUpdateTask {
   runId: string;
   status: 'pending' | 'completed' | 'failed';
   retries: number;
-  written?: number; // records already created, skipped on a retry
+  written?: Record<string, number>; // records already created per base and table, skipped on a retry
 }
 
 interface SerializableOutput {
@@ -319,7 +319,7 @@ function mergeRelatedData(serializableOutput: SerializableOutput, binaryOutput: 
   return allRecords;
 }
 
-export async function updateAirtable(robotId: string, runId: string, progress: { written?: number } = {}) {
+export async function updateAirtable(robotId: string, runId: string, progress: { written?: Record<string, number> } = {}) {
   try {
     console.log(`Starting Airtable update for run: ${runId}, robot: ${robotId}`);
     
@@ -414,7 +414,7 @@ export async function writeDataToAirtable(
   tableName: string,
   tableId: string,
   data: any[],
-  progress: { written?: number } = {}
+  progress: { written?: Record<string, number> } = {}
 ) {
   if (!data || data.length === 0) {
     console.log('No data to write. Skipping.');
@@ -479,13 +479,15 @@ export async function writeDataToAirtable(
       const recordsToCreate = processedData.map(record => ({ fields: record }));
       
       const BATCH_SIZE = 10;
-      for (let i = progress.written ?? 0; i < recordsToCreate.length; i += BATCH_SIZE) {
+      const destination = JSON.stringify([baseId, tableId]);
+      const written = (progress.written ??= {});
+      for (let i = written[destination] ?? 0; i < recordsToCreate.length; i += BATCH_SIZE) {
         const batch = recordsToCreate.slice(i, i + BATCH_SIZE);
         console.log(`Creating batch ${Math.floor(i/BATCH_SIZE) + 1} of ${Math.ceil(recordsToCreate.length/BATCH_SIZE)}`);
         
         try {
           await retryableAirtableCreate(base, tableName, batch);
-          progress.written = i + batch.length;
+          written[destination] = i + batch.length;
         } catch (batchError: any) {
           console.error(`Error creating batch: ${batchError.message}`);
           throw batchError;
@@ -687,6 +689,13 @@ export const processAirtableUpdates = async () => {
     }
 
     console.log('Airtable processing completed or timed out');
+
+    // The window ran out with work left: start a new one. Retries per task stay limited.
+    if (Object.values(airtableUpdateTasks).some(task => task.status === 'pending')) {
+      setTimeout(() => {
+        processAirtableUpdates().catch(error => logger.log('error', `Airtable processing failed: ${error.message}`));
+      }, 0);
+    }
   } finally {
     isProcessingAirtable = false;
   }

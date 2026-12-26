@@ -8,7 +8,7 @@ interface GoogleSheetUpdateTask {
   runId: string;
   status: 'pending' | 'completed' | 'failed';
   retries: number;
-  written?: string[]; // tabs already appended, skipped on a retry
+  written?: string[]; // spreadsheet and tab pairs already appended, skipped on a retry
 }
 
 interface SerializableOutput {
@@ -204,7 +204,8 @@ async function processOutputType(
   const data = outputData;
   const sheetName = outputType;
 
-  if (written.includes(sheetName)) return;
+  const destination = JSON.stringify([spreadsheetId, sheetName]);
+  if (written.includes(destination)) return;
 
   if (!Array.isArray(data) || data.length === 0) {
     console.log(`No data to write for ${sheetName}. Skipping.`);
@@ -223,7 +224,7 @@ async function processOutputType(
   });
 
   await writeDataToSheet(robotId, spreadsheetId, formattedData, sheetName, robotConfig);
-  written.push(sheetName);
+  written.push(destination);
   console.log(`Data written to ${sheetName} sheet for ${outputType} data`);
 }
 
@@ -434,6 +435,13 @@ export const processGoogleSheetUpdates = async () => {
     }
 
     console.log('Google Sheets processing completed or timed out');
+
+    // The window ran out with work left: start a new one. Retries per task stay limited.
+    if (Object.values(googleSheetUpdateTasks).some(task => task.status === 'pending')) {
+      setTimeout(() => {
+        processGoogleSheetUpdates().catch(error => logger.log('error', `Google Sheets processing failed: ${error.message}`));
+      }, 0);
+    }
   } finally {
     isProcessingGoogleSheets = false;
   }
