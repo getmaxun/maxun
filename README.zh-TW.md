@@ -27,18 +27,7 @@
 
 ### 贊助商
 
-<table>
-<tr>
-<td width="20%" align="center" valign="middle">
-<a href="https://www.ippeak.com/?utm_t=1&utm_i=225">
-  <img src="https://github.com/user-attachments/assets/86174be3-99e5-4e0e-8b00-bb4f8da08a46" alt="IPPeak" width="240" height="130">
-</a>
-</td>
-<td width="80%" valign="middle">
-<a href="https://www.ippeak.com/?utm_t=1&utm_i=225"><strong>IPPeak</strong></a> 提供超過 8,000 萬個真實住宅 IP，以及四種代理方案：Premium Residential、Core Residential、Unlimited Residential 與 ISP 代理。住宅代理每 GB 只要 $0.49 起，可精準指定國家／地區與 ASN。Unlimited Residential 代理每小時 $8 起，為各種業務需求提供彈性的解決方案。<strong>折扣：</strong><code>Maxun10</code> - Premium Basic 打 9 折
-</td>
-</tr>
-    
+<table>    
 <tr>
 <td width="20%" align="center" valign="middle">
 <a href="https://www.webshare.io/?referral_code=wwhk524ynls2">
