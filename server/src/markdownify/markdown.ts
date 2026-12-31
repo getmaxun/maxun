@@ -457,11 +457,14 @@ function fixBrokenLinks(md: string): string {
     return part.split("\n\n").map(paragraph => {
       if (!paragraph.includes("[") || !paragraph.includes("\n")) return paragraph;
       let depth = 0;
+      let escaped = false;
       let result = "";
       for (const ch of paragraph) {
-        if (ch === "[") depth++;
-        if (ch === "]") depth = Math.max(0, depth - 1);
+        // Turndown escapes the brackets of page text (\[), only links and images have bare ones.
+        if (ch === "[" && !escaped) depth++;
+        if (ch === "]" && !escaped) depth = Math.max(0, depth - 1);
         result += depth > 0 && ch === "\n" ? "\\\n" : ch;
+        escaped = ch === "\\" && !escaped;
       }
       return result;
     }).join("\n\n");
