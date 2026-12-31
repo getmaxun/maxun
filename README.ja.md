@@ -30,17 +30,6 @@
 <table>
 <tr>
 <td width="20%" align="center" valign="middle">
-<a href="https://www.ippeak.com/?utm_t=1&utm_i=225">
-  <img src="https://github.com/user-attachments/assets/86174be3-99e5-4e0e-8b00-bb4f8da08a46" alt="IPPeak" width="240" height="130">
-</a>
-</td>
-<td width="80%" valign="middle">
-<a href="https://www.ippeak.com/?utm_t=1&utm_i=225"><strong>IPPeak</strong></a> は、8,000 万以上の実在の住宅用 IP と、Premium Residential、Core Residential、Unlimited Residential、ISP Proxies の 4 つのプロキシソリューションを提供しています。住宅用プロキシはわずか $0.49/GB から利用でき、国／地域や ASN を正確にターゲティングできます。Unlimited Residential Proxies は $8/時間から利用でき、多様なビジネスニーズに柔軟に対応します。<strong>割引：</strong><code>Maxun10</code> - Premium Basic が 10% オフ
-</td>
-</tr>
-    
-<tr>
-<td width="20%" align="center" valign="middle">
 <a href="https://www.webshare.io/?referral_code=wwhk524ynls2">
   <img src="https://github.com/user-attachments/assets/c3a60969-a8f8-4d2c-acef-22bee80c2484" alt="Webshare" width="240" height="130">
 </a>
