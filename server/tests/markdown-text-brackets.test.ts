@@ -29,3 +29,14 @@ test('still escapes a line break inside an image label', async () => {
   const markdown = await parseMarkdown('<p><img src="https://example.com/a.png" alt="first\nsecond"></p>');
   assert.equal(markdown, '![first\\\nsecond](https://example.com/a.png)');
 });
+
+test('keeps a table after a label that ends with a backslash', async () => {
+  const table = (header: string) => parseMarkdown(
+    `<table><thead><tr><th>${header}</th><th>Size</th></tr></thead><tbody><tr><td>a</td><td>1</td></tr></tbody></table>`
+  );
+  const rows = '\n| --- | --- |\n| a   | 1   |';
+  assert.equal(await table('<img src="https://example.com/a.png" alt="C:\\temp\\">'),
+    '| ![C:\\\\temp\\\\](https://example.com/a.png) | Size |' + rows);
+  assert.equal(await table('<a href="https://example.com" title="C:\\temp\\"><svg></svg></a>'),
+    '| [C:\\\\temp\\\\](https://example.com) | Size |' + rows);
+});

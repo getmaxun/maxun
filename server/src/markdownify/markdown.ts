@@ -77,7 +77,7 @@ const _turndown = (() => {
           node.getAttribute("title")?.trim() ||
           getDomainFromUrl(node.getAttribute("href")) ||
           ""
-        );
+        ).replace(/\\/g, "\\\\");
       }
 
       if (!text) return "";
@@ -127,7 +127,7 @@ const _turndown = (() => {
         } catch { }
       }
       // Standard markdown for images without alt text (no invented "Image" label).
-      return `![${alt.replace(/[\[\]]/g, "")}](${src})`;
+      return `![${alt.replace(/[\[\]]/g, "").replace(/\\/g, "\\\\")}](${src})`;
     },
   });
 
