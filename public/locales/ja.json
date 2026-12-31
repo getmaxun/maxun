@@ -433,6 +433,44 @@
                 "table_selected": "Airtableテーブルが正常に選択されました",
                 "integration_removed": "Airtable連携が正常に解除されました"
             }
+        },
+        "taskade": {
+          "title": "Taskadeと連携",
+          "descriptions": {
+            "sync_info": "このオプションを有効にすると、このロボットがタスクを正常に実行するたびに、取得した各行がTaskadeプロジェクトにタスクとして追加されます。",
+            "token_help": "Taskadeの個人アクセストークンはこちらで作成できます:",
+            "connected": "Taskadeに正常に接続しました。連携するワークスペースとプロジェクトを選択できるようになりました。"
+          },
+          "alerts": {
+            "success": {
+              "title": "Taskadeプロジェクトが正常に連携されました",
+              "content": "このロボットが正常な実行を作成するたびに、キャプチャされた行が {{projectName}} プロジェクトにタスクとして追加されます。更新情報を確認できます",
+              "here": "こちら"
+            }
+          },
+          "buttons": {
+            "connect": "Taskadeと接続",
+            "fetch_workspaces": "Taskadeワークスペースを取得",
+            "remove_integration": "連携を解除",
+            "submit": "プロジェクトを選択"
+          },
+          "fields": {
+            "token": "Taskade個人アクセストークン",
+            "select_workspace": "Taskadeワークスペースを選択",
+            "select_project": "Taskadeプロジェクトを選択"
+          },
+          "errors": {
+            "connect_error": "Taskadeへの接続エラー: {{message}}",
+            "fetch_error": "Taskadeワークスペースの取得エラー: {{message}}",
+            "fetch_projects_error": "Taskadeプロジェクトの取得エラー: {{message}}",
+            "update_error": "Taskadeプロジェクトの更新エラー: {{message}}",
+            "remove_error": "Taskade連携の解除エラー: {{message}}"
+          },
+          "notifications": {
+            "connected": "Taskadeが正常に接続されました",
+            "project_selected": "Taskadeプロジェクトが正常に選択されました",
+            "integration_removed": "Taskade連携が正常に解除されました"
+          }
         }
     },
     "robot_duplication": {

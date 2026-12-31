@@ -433,6 +433,44 @@
         "table_selected": "Airtable表格选择成功",
         "integration_removed": "Airtable集成已成功移除"
       }
+    },
+    "taskade": {
+      "title": "与Taskade集成",
+      "descriptions": {
+        "sync_info": "如果启用此选项，每次机器人成功运行任务时，捕获的每一行都会作为任务添加到您的Taskade项目中。",
+        "token_help": "在Taskade中创建个人访问令牌：",
+        "connected": "已成功连接Taskade。您现在可以选择要集成的工作区和项目。"
+      },
+      "alerts": {
+        "success": {
+          "title": "Taskade项目集成成功",
+          "content": "每次此机器人成功运行时，其捕获的行都会作为任务添加到您的 {{projectName}} 项目中。您可以检查更新情况",
+          "here": "在这里"
+        }
+      },
+      "buttons": {
+        "connect": "连接Taskade",
+        "fetch_workspaces": "获取Taskade工作区",
+        "remove_integration": "移除集成",
+        "submit": "选择项目"
+      },
+      "fields": {
+        "token": "Taskade个人访问令牌",
+        "select_workspace": "选择Taskade工作区",
+        "select_project": "选择Taskade项目"
+      },
+      "errors": {
+        "connect_error": "连接Taskade时出错：{{message}}",
+        "fetch_error": "获取Taskade工作区时出错：{{message}}",
+        "fetch_projects_error": "获取Taskade项目时出错：{{message}}",
+        "update_error": "更新Taskade项目时出错：{{message}}",
+        "remove_error": "移除Taskade集成时出错：{{message}}"
+      },
+      "notifications": {
+        "connected": "Taskade连接成功",
+        "project_selected": "Taskade项目选择成功",
+        "integration_removed": "Taskade集成已成功移除"
+      }
     }
   },
   "robot_duplication": {

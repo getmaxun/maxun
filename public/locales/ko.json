@@ -433,6 +433,44 @@
         "table_selected": "Airtable Table이 선택되었습니다",
         "integration_removed": "Airtable 연동이 제거되었습니다"
       }
+    },
+    "taskade": {
+      "title": "Taskade와 연동",
+      "descriptions": {
+        "sync_info": "이 옵션을 활성화하면 이 로봇이 작업을 성공적으로 실행할 때마다 캡처된 각 행이 Taskade 프로젝트에 작업으로 추가됩니다.",
+        "token_help": "Taskade 개인 액세스 토큰은 다음 위치에서 만들 수 있습니다:",
+        "connected": "Taskade에 연결되었습니다. 이제 연동할 워크스페이스와 프로젝트를 선택할 수 있습니다."
+      },
+      "alerts": {
+        "success": {
+          "title": "Taskade 프로젝트 연동 성공",
+          "content": "이 로봇이 실행에 성공할 때마다 캡처된 행이 {{projectName}} 프로젝트에 작업으로 추가됩니다. 업데이트는",
+          "here": "여기서"
+        }
+      },
+      "buttons": {
+        "connect": "Taskade와 연결",
+        "fetch_workspaces": "Taskade 워크스페이스 가져오기",
+        "remove_integration": "연동 제거",
+        "submit": "프로젝트 선택"
+      },
+      "fields": {
+        "token": "Taskade 개인 액세스 토큰",
+        "select_workspace": "Taskade 워크스페이스 선택",
+        "select_project": "Taskade 프로젝트 선택"
+      },
+      "errors": {
+        "connect_error": "Taskade에 연결하는 중 오류가 발생했습니다: {{message}}",
+        "fetch_error": "Taskade 워크스페이스를 가져오는 중 오류가 발생했습니다: {{message}}",
+        "fetch_projects_error": "Taskade 프로젝트를 가져오는 중 오류가 발생했습니다: {{message}}",
+        "update_error": "Taskade 프로젝트를 업데이트하는 중 오류가 발생했습니다: {{message}}",
+        "remove_error": "Taskade 연동을 제거하는 중 오류가 발생했습니다: {{message}}"
+      },
+      "notifications": {
+        "connected": "Taskade가 연결되었습니다",
+        "project_selected": "Taskade 프로젝트가 선택되었습니다",
+        "integration_removed": "Taskade 연동이 제거되었습니다"
+      }
     }
   },
   "robot_duplication": {
