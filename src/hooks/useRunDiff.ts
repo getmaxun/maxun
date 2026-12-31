@@ -43,21 +43,32 @@ const matchCapturedListRows = (previous: CapturedListRow[], current: CapturedLis
   });
 
   const columns = Array.from(new Set([...previous, ...current].flatMap((row) => Object.keys(row || {}))));
-  const identityColumn = columns.find((column) => {
-    if (!/(^id$|url|href|sku|email|name|title)/i.test(column)) return false;
-    const previousValues = previous.map((row) => row?.[column]).filter((value) => value != null && value !== '').map(String);
-    const currentValues = current.map((row) => row?.[column]).filter((value) => value != null && value !== '').map(String);
-    return new Set(previousValues).size === previousValues.length
+  const getIdentity = (row: CapturedListRow, column: string) => {
+    const value = row?.[column];
+    return value == null || value === '' ? undefined : String(value);
+  };
+  const hasUniqueIdentities = (column: string, requireOverlap: boolean) => {
+    const previousValues = previous.map((row) => getIdentity(row, column)).filter((value): value is string => value !== undefined);
+    const currentValues = current.map((row) => getIdentity(row, column)).filter((value): value is string => value !== undefined);
+    return previousValues.length > 0 && currentValues.length > 0
+      && new Set(previousValues).size === previousValues.length
       && new Set(currentValues).size === currentValues.length
-      && previousValues.some((value) => currentValues.includes(value));
-  });
+      && (!requireOverlap || previousValues.some((value) => currentValues.includes(value)));
+  };
+
+  // An explicit, unique ID is authoritative even if every record was replaced.
+  // Names and titles are only hints and retain the positional fallback.
+  const explicitIdColumn = columns.find((column) => /^id$/i.test(column) && hasUniqueIdentities(column, false));
+  const identityColumn = explicitIdColumn ?? columns.find((column) =>
+    /(^id$|url|href|sku|email|name|title)/i.test(column) && hasUniqueIdentities(column, true),
+  );
 
   if (identityColumn) {
     Array.from(unmatchedCurrent).forEach((currentIndex) => {
-      const identity = current[currentIndex]?.[identityColumn];
-      if (identity == null || identity === '') return;
+      const identity = getIdentity(current[currentIndex], identityColumn);
+      if (identity === undefined) return;
       const previousIndex = Array.from(unmatchedPrevious).find(
-        (index) => String(previous[index]?.[identityColumn]) === String(identity),
+        (index) => getIdentity(previous[index], identityColumn) === identity,
       );
       if (previousIndex === undefined) return;
       matches.push({ previousIndex, currentIndex });
@@ -66,9 +77,15 @@ const matchCapturedListRows = (previous: CapturedListRow[], current: CapturedLis
     });
   }
 
-  while (unmatchedPrevious.size && unmatchedCurrent.size) {
-    const previousIndex = unmatchedPrevious.values().next().value as number;
-    const currentIndex = unmatchedCurrent.values().next().value as number;
+  const fallbackPrevious = Array.from(unmatchedPrevious).filter(
+    (index) => !explicitIdColumn || getIdentity(previous[index], explicitIdColumn) === undefined,
+  );
+  const fallbackCurrent = Array.from(unmatchedCurrent).filter(
+    (index) => !explicitIdColumn || getIdentity(current[index], explicitIdColumn) === undefined,
+  );
+  for (let index = 0; index < Math.min(fallbackPrevious.length, fallbackCurrent.length); index += 1) {
+    const previousIndex = fallbackPrevious[index];
+    const currentIndex = fallbackCurrent[index];
     matches.push({ previousIndex, currentIndex });
     unmatchedPrevious.delete(previousIndex);
     unmatchedCurrent.delete(currentIndex);
