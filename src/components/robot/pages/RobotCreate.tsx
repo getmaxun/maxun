@@ -73,7 +73,7 @@ function TabPanel(props: TabPanelProps) {
 }
 
 type LlmProvider = 'anthropic' | 'openai' | 'ollama';
-type OpenAICompatiblePresetId = 'openai' | 'qianfan' | 'openrouter' | 'deepseek' | 'custom';
+type OpenAICompatiblePresetId = 'openai' | 'qianfan' | 'openrouter' | 'deepseek' | 'rapidmlx' | 'custom';
 
 interface OpenAICompatiblePreset {
   label: string;
@@ -130,6 +130,16 @@ const OPENAI_COMPATIBLE_PRESETS: Record<OpenAICompatiblePresetId, OpenAICompatib
     apiKeyPlaceholder: 'DeepSeek API key',
     apiKeyHelperText: 'Use a DeepSeek API key. If blank, Maxun falls back to OPENAI_API_KEY on the server.',
   },
+  rapidmlx: {
+    label: 'Rapid-MLX (Local)',
+    baseUrl: 'http://localhost:8000/v1',
+    baseUrlPlaceholder: 'http://localhost:8000/v1',
+    baseUrlHelperText: 'Rapid-MLX on Apple Silicon. Use http://host.docker.internal:8000/v1 if running via Docker.',
+    modelPlaceholder: 'e.g. mlx-community/Qwen3.5-4B-MLX-4bit',
+    modelHelperText: 'Enter the model id the Rapid-MLX server is serving (see /v1/models).',
+    apiKeyPlaceholder: 'Not needed unless the server uses --api-key',
+    apiKeyHelperText: 'A local Rapid-MLX server accepts any key unless started with --api-key.',
+  },
   custom: {
     label: 'Custom',
     baseUrl: '',
@@ -147,6 +157,7 @@ const OPENAI_COMPATIBLE_PRESET_IDS: OpenAICompatiblePresetId[] = [
   'qianfan',
   'openrouter',
   'deepseek',
+  'rapidmlx',
   'custom',
 ];
 
