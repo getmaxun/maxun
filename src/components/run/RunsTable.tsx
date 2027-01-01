@@ -16,6 +16,7 @@ import DeleteForever from '@mui/icons-material/DeleteForever';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useGlobalInfoStore, useCachedRuns, useCachedRecordings, useCacheInvalidation } from "../../context/globalInfo";
 import { getCurrentRobotNames, getRunGroupName, runGroupMatchesSearch } from "../../helpers/robotNames";
+import { parseRunTimestamp } from "../../helpers/runTimestamps";
 import { RunSettings } from "./RunSettings";
 import { CollapsibleRow } from "./ColapsibleRow";
 import { ArrowDownward, ArrowUpward, UnfoldMore } from '@mui/icons-material';
@@ -426,18 +427,6 @@ export const RunsTable: React.FC<RunsTableProps> = ({
     }
   };
   
-  const parseDateString = (dateStr: string): Date => {
-    try {
-      if (dateStr.includes('PM') || dateStr.includes('AM')) {
-        return new Date(dateStr);
-      }
-
-      return new Date(dateStr.replace(/(\d+)\/(\d+)\//, '$2/$1/'))
-    } catch {
-      return new Date(0);
-    }
-  };
-
   const groupedRows = useMemo(() => {
     const groupedData = rows.reduce((acc, row) => {
       if (!acc[row.robotMetaId]) {
@@ -449,7 +438,7 @@ export const RunsTable: React.FC<RunsTableProps> = ({
 
     Object.keys(groupedData).forEach(robotId => {
       groupedData[robotId].sort((a: any, b: any) =>
-        parseDateString(b.startedAt).getTime() - parseDateString(a.startedAt).getTime()
+        parseRunTimestamp(b.startedAt).getTime() - parseRunTimestamp(a.startedAt).getTime()
       );
     });
 
@@ -461,7 +450,7 @@ export const RunsTable: React.FC<RunsTableProps> = ({
       .map(([robotId, runs]) => ({
         robotId,
         runs,
-        latestRunDate: parseDateString(runs[0].startedAt).getTime()
+        latestRunDate: parseRunTimestamp(runs[0].startedAt).getTime()
       }));
 
     robotEntries.sort((a, b) => b.latestRunDate - a.latestRunDate);
@@ -483,8 +472,8 @@ export const RunsTable: React.FC<RunsTableProps> = ({
     if (sortConfig?.field === 'startedAt' || sortConfig?.field === 'finishedAt') {
       if (sortConfig.direction !== 'none') {
         sortedData.sort((a, b) => {
-          const dateA = parseDateString(a[sortConfig.field!]);
-          const dateB = parseDateString(b[sortConfig.field!]);
+          const dateA = parseRunTimestamp(a[sortConfig.field!]);
+          const dateB = parseRunTimestamp(b[sortConfig.field!]);
 
           return sortConfig.direction === 'asc'
             ? dateA.getTime() - dateB.getTime()

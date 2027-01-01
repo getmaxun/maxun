@@ -81,7 +81,7 @@ async function createWorkflowAndStoreMetadata(id: string, userId: string) {
       name: recording.recording_meta.name,
       robotId: recording.id,
       robotMetaId: recording.recording_meta.id,
-      startedAt: new Date().toLocaleString(),
+      startedAt: new Date().toISOString(),
       finishedAt: '',
       browserId,
       interpreterSettings: { maxConcurrency: 1, maxRepeats: 1, debug: true, formats: (recording.recording_meta as any).formats, ...(isDocRobot && { robotType }) },
@@ -124,7 +124,7 @@ async function createWorkflowAndStoreMetadata(id: string, userId: string) {
         jobKey: `${QUEUE_NAMES.EXECUTE_RUN}:${plainRun.runId}`,
       });
     } catch (queueError: any) {
-      const finishedAt = new Date().toLocaleString();
+      const finishedAt = new Date().toISOString();
       await run.update({
         status: 'failed',
         finishedAt,
@@ -262,7 +262,7 @@ async function executeRun(id: string, userId: string) {
 
       await run.update({
         status: 'failed',
-        finishedAt: new Date().toLocaleString(),
+        finishedAt: new Date().toISOString(),
         log: plainRun.log ? `${plainRun.log}\nMax retries exceeded (3/3) - Run failed after multiple attempts.` : `Max retries exceeded (3/3) - Run failed after multiple attempts.`
       });
 
@@ -272,7 +272,7 @@ async function executeRun(id: string, userId: string) {
           robotMetaId: plainRun.robotMetaId,
           robotName: recording ? recording.recording_meta.name : 'Unknown Robot',
           status: 'failed',
-          finishedAt: new Date().toLocaleString()
+          finishedAt: new Date().toISOString()
         };
 
         serverIo.of(run.browserId).emit('run-completed', failureSocketData);
@@ -533,7 +533,7 @@ async function executeRun(id: string, userId: string) {
           uploadedBinaryOutput = await binaryOutputService.uploadAndStoreBinaryOutput(run, binaryOutput);
         }
 
-        const finishedAt = new Date().toLocaleString();
+        const finishedAt = new Date().toISOString();
         const [finalizedCount] = await Run.update({
           status: 'success',
           finishedAt,
@@ -577,7 +577,7 @@ async function executeRun(id: string, userId: string) {
           robot_name: recording.recording_meta.name,
           status: 'success',
           started_at: plainRun.startedAt,
-          finished_at: new Date().toLocaleString(),
+          finished_at: new Date().toISOString(),
           metadata: {
             browser_id: plainRun.browserId,
             user_id: userId,
@@ -621,7 +621,7 @@ async function executeRun(id: string, userId: string) {
 
         await run.update({
           status: 'failed',
-          finishedAt: new Date().toLocaleString(),
+          finishedAt: new Date().toISOString(),
           log: `${formats.join(', ')} conversion failed: ${error.message}`,
         });
 
@@ -631,7 +631,7 @@ async function executeRun(id: string, userId: string) {
             robotMetaId: plainRun.robotMetaId,
             robotName: recording.recording_meta.name,
             status: 'failed',
-            finishedAt: new Date().toLocaleString()
+            finishedAt: new Date().toISOString()
           };
 
           serverIo.of(plainRun.browserId).emit('run-completed', failureData);
@@ -772,7 +772,7 @@ async function executeRun(id: string, userId: string) {
 
     await destroyRemoteBrowser(plainRun.browserId, userId);
 
-    const finishedAt = new Date().toLocaleString();
+    const finishedAt = new Date().toISOString();
     const [finalizedCount] = await Run.update({
       status: 'success',
       finishedAt,
@@ -852,7 +852,7 @@ async function executeRun(id: string, userId: string) {
       robot_name: recording.recording_meta.name,
       status: 'success',
       started_at: plainRun.startedAt,
-      finished_at: new Date().toLocaleString(),
+      finished_at: new Date().toISOString(),
       extracted_data: {
         captured_texts: Object.keys(categorizedOutput.scrapeSchema || {}).length > 0
           ? Object.entries(categorizedOutput.scrapeSchema).reduce((acc, [name, value]) => {
@@ -899,7 +899,7 @@ async function executeRun(id: string, userId: string) {
 
       await run.update({
         status: 'failed',
-        finishedAt: new Date().toLocaleString(),
+        finishedAt: new Date().toISOString(),
       });
 
       const recording = await Robot.findOne({ where: { 'recording_meta.id': run.robotMetaId }, raw: true });
@@ -911,7 +911,7 @@ async function executeRun(id: string, userId: string) {
         robot_name: recording ? recording.recording_meta.name : 'Unknown Robot',
         status: 'failed',
         started_at: run.startedAt,
-        finished_at: new Date().toLocaleString(),
+        finished_at: new Date().toISOString(),
         error: {
           message: error.message,
           stack: error.stack,
@@ -936,7 +936,7 @@ async function executeRun(id: string, userId: string) {
           robotMetaId: run.robotMetaId,
           robotName: recording ? recording.recording_meta.name : 'Unknown Robot',
           status: 'failed',
-          finishedAt: new Date().toLocaleString()
+          finishedAt: new Date().toISOString()
         };
 
         serverIo.of(run.browserId).emit('run-completed', failureSocketData);

@@ -577,7 +577,7 @@ async function createWorkflowAndStoreMetadata(id: string, userId: string, runSou
             name: recording.recording_meta.name,
             robotId: recording.id,
             robotMetaId: recording.recording_meta.id,
-            startedAt: new Date().toLocaleString(),
+            startedAt: new Date().toISOString(),
             finishedAt: '',
             browserId,
             interpreterSettings: { maxConcurrency: 1, maxRepeats: 1, debug: true, formats: requestedFormats, promptInstructions, ...(isDocRobot && { robotType }) },
@@ -624,7 +624,7 @@ async function createWorkflowAndStoreMetadata(id: string, userId: string, runSou
                 jobKey: `${QUEUE_NAMES.EXECUTE_RUN}:${plainRun.runId}`,
             });
         } catch (queueError: any) {
-            const finishedAt = new Date().toLocaleString();
+            const finishedAt = new Date().toISOString();
             await run.update({
                 status: 'failed',
                 finishedAt,
@@ -751,7 +751,7 @@ async function executeRun(id: string, userId: string) {
             logger.log('warn', `API Run ${id} has exceeded max retries (${retryCount}/3), marking as failed`);
             await run.update({
                 status: 'failed',
-                finishedAt: new Date().toLocaleString(),
+                finishedAt: new Date().toISOString(),
                 log: `Max retries exceeded (${retryCount}/3) - Run permanently failed`
             });
             return { success: false, error: 'Max retries exceeded' };
@@ -972,7 +972,7 @@ async function executeRun(id: string, userId: string) {
                     throw noScrapeOutputError(formats);
                 }
 
-                const finishedAt = new Date().toLocaleString();
+                const finishedAt = new Date().toISOString();
                 let hasChanges = false;
                 const binaryOutputService = new BinaryOutputService('maxun-run-screenshots');
                 if ((recording.recording_meta as any).compareRuns) {
@@ -1030,7 +1030,7 @@ async function executeRun(id: string, userId: string) {
                     robot_name: recording.recording_meta.name,
                     status: 'success',
                     started_at: plainRun.startedAt,
-                    finished_at: new Date().toLocaleString(),
+                    finished_at: new Date().toISOString(),
                     metadata: {
                         browser_id: plainRun.browserId,
                         user_id: userId,
@@ -1081,7 +1081,7 @@ async function executeRun(id: string, userId: string) {
 
                 await run.update({
                     status: 'failed',
-                    finishedAt: new Date().toLocaleString(),
+                    finishedAt: new Date().toISOString(),
                     log: `${formats.join(', ')} conversion failed: ${error.message}`,
                 });
 
@@ -1091,7 +1091,7 @@ async function executeRun(id: string, userId: string) {
                         robotMetaId: plainRun.robotMetaId,
                         robotName: recording.recording_meta.name,
                         status: 'failed',
-                        finishedAt: new Date().toLocaleString(),
+                        finishedAt: new Date().toISOString(),
                         error: error.message
                     };
 
@@ -1112,7 +1112,7 @@ async function executeRun(id: string, userId: string) {
                         run_id: plainRun.runId,
                         robot_name: recording.recording_meta.name,
                         status: 'failed',
-                        finished_at: new Date().toLocaleString(),
+                        finished_at: new Date().toISOString(),
                         error: {
                             message: error.message,
                             type: 'ConversionError'
@@ -1235,7 +1235,7 @@ async function executeRun(id: string, userId: string) {
 
         const updatedRun = await run.update({
             status: 'success',
-            finishedAt: new Date().toLocaleString(),
+            finishedAt: new Date().toISOString(),
             log: interpretationInfo.log.join('\n'),
             binaryOutput: uploadedBinaryOutput,
             serializableOutput: finalSerializableOutput,
@@ -1248,7 +1248,7 @@ async function executeRun(id: string, userId: string) {
                 robotMetaId: plainRun.robotMetaId,
                 robotName: recording.recording_meta.name,
                 status: 'success',
-                finishedAt: new Date().toLocaleString(),
+                finishedAt: new Date().toISOString(),
                 runByUserId: plainRun.runByUserId,
                 runByScheduleId: plainRun.runByScheduleId,
                 runByAPI: plainRun.runByAPI || false,
@@ -1340,7 +1340,7 @@ async function executeRun(id: string, userId: string) {
             robot_name: recording.recording_meta.name,
             status: "success",
             started_at: plainRun.startedAt,
-            finished_at: new Date().toLocaleString(),
+            finished_at: new Date().toISOString(),
             extracted_data: {
                 captured_texts: parsedSchema || {},
                 captured_lists: parsedList || {},
@@ -1387,7 +1387,7 @@ async function executeRun(id: string, userId: string) {
 
             await run.update({
                 status: 'failed',
-                finishedAt: new Date().toLocaleString(),
+                finishedAt: new Date().toISOString(),
                 log: (run.log ? run.log + '\n' : '') + `Error: ${error.message}\n` + (error.stack ? error.stack : ''),
             });
 
@@ -1398,7 +1398,7 @@ async function executeRun(id: string, userId: string) {
                     robotMetaId: run.robotMetaId,
                     robotName: recording ? recording.recording_meta.name : 'Unknown Robot',
                     status: 'failed',
-                    finishedAt: new Date().toLocaleString(),
+                    finishedAt: new Date().toISOString(),
                     runByUserId: run.runByUserId,
                     runByScheduleId: run.runByScheduleId,
                     runByAPI: run.runByAPI || false,
@@ -1419,7 +1419,7 @@ async function executeRun(id: string, userId: string) {
                 robot_name: recording ? recording.recording_meta.name : 'Unknown Robot',
                 status: 'failed',
                 started_at: run.startedAt,
-                finished_at: new Date().toLocaleString(),
+                finished_at: new Date().toISOString(),
                 error: {
                     message: error.message,
                     stack: error.stack,

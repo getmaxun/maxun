@@ -1,12 +1,11 @@
 import Run from '../models/Run';
+import { parseRunTimestamp } from '../../../src/helpers/runTimestamps';
 
 export const COMPARABLE_RUN_FORMATS = ['text', 'markdown', 'html', 'rawHtml'] as const;
 export type ComparableRunFormat = (typeof COMPARABLE_RUN_FORMATS)[number];
 
-const getRunTimestamp = (run: any): number => {
-  const timestamp = Date.parse(run.finishedAt || run.startedAt || '');
-  return Number.isNaN(timestamp) ? 0 : timestamp;
-};
+const getRunTimestamp = (run: any): number =>
+  parseRunTimestamp(run.finishedAt || run.startedAt).getTime();
 
 /**
  * Collapses whitespace so text comparisons ignore formatting-only changes.
