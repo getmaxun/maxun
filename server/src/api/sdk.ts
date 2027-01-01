@@ -249,6 +249,10 @@ router.post("/sdk/robots", requireAPIKey, async (req: AuthenticatedRequest, res:
         const robotId = uuid();
         const metaId = uuid();
 
+        const promptInstructionsForMeta = type === 'scrape'
+            ? ((workflowFile.meta as any).promptInstructions || (workflowFile.meta as any).smartQueries || (workflowFile.meta as any).smart_queries) as string | undefined
+            : undefined;
+
         const existingRobot = await findExistingRobotByName(workflowFile.meta.name, user.id);
         if (existingRobot) {
             const meta = existingRobot.recording_meta;
@@ -261,8 +265,11 @@ router.post("/sdk/robots", requireAPIKey, async (req: AuthenticatedRequest, res:
             const sameScrapeOptions = type === 'scrape'
                 ? stableStringify((meta as any).scrapeOptions ?? null) === stableStringify(scrapeOptions ?? null)
                 : true;
+            const samePromptInstructions = type === 'scrape'
+                ? (meta.promptInstructions || '') === (promptInstructionsForMeta || '')
+                : true;
 
-            if (sameType && sameUrl && sameFormats && sameMonitoring && sameScrapeOptions) {
+            if (sameType && sameUrl && sameFormats && sameMonitoring && sameScrapeOptions && samePromptInstructions) {
                 return res.status(200).json({
                     data: existingRobot,
                     message: "Existing robot returned",
@@ -274,10 +281,6 @@ router.post("/sdk/robots", requireAPIKey, async (req: AuthenticatedRequest, res:
             });
         }
       
-        const promptInstructionsForMeta = type === 'scrape'
-            ? ((workflowFile.meta as any).promptInstructions || (workflowFile.meta as any).smartQueries || (workflowFile.meta as any).smart_queries) as string | undefined
-            : undefined;
-
         const robotLlmConfig = readLlmConfig(workflowFile.meta);
         const needsLlmForSummary = formatsRequireLlm(normalizedFormats);
         const needsLlmForSmartQuery = Boolean(promptInstructionsForMeta);
@@ -1566,6 +1569,33 @@ router.post("/sdk/extract/llm", requireAPIKey, async (req: AuthenticatedRequest,
             return res.status(400).json(llmValidationError);
         }
 
+        const finalRobotName = robotName || `LLM Extract: ${prompt.substring(0, 50)}`;
+
+        const existingRobot = await findExistingRobotByName(finalRobotName, user.id);
+        if (existingRobot) {
+            const meta = existingRobot.recording_meta;
+            const samePrompt = meta.prompt === input.prompt;
+            const sameUrl = normalizeUrl(meta.url || '') === normalizeUrl(targetUrl);
+
+            // A robot the dashboard is still generating has no workflow yet.
+            if (samePrompt && sameUrl && meta.status !== 'creating' && Boolean(meta.compareRuns) === Boolean(compareRuns)) {
+                return res.status(200).json({
+                    success: true,
+                    data: {
+                        robotId: meta.id,
+                        name: meta.name,
+                        description: meta.prompt,
+                        url: meta.url,
+                        workflow: existingRobot.recording?.workflow || []
+                    },
+                    existing: true
+                });
+            }
+            return res.status(409).json({
+                error: `A robot named "${finalRobotName}" already exists with a different configuration. Please choose a different name.`
+            });
+        }
+
         const llmConfig = {
             provider: llmProvider,
             model: llmModel,
@@ -1588,34 +1618,8 @@ router.post("/sdk/extract/llm", requireAPIKey, async (req: AuthenticatedRequest,
 
         const finalUrl = targetUrl;
 
-        const finalRobotName = robotName || `LLM Extract: ${prompt.substring(0, 50)}`;
-
-        const existingRobot = await findExistingRobotByName(finalRobotName, user.id);
-        if (existingRobot) {
-            const meta = existingRobot.recording_meta;
-            const samePrompt = (meta.description || '') === prompt;
-            const sameUrl = normalizeUrl(meta.url || '') === normalizeUrl(finalUrl);
-
-            if (samePrompt && sameUrl && Boolean(meta.compareRuns) === Boolean(compareRuns)) {
-                return res.status(200).json({
-                    success: true,
-                    data: {
-                        robotId: meta.id,
-                        name: meta.name,
-                        description: meta.description,
-                        url: meta.url,
-                        workflow: existingRobot.recording?.workflow || []
-                    },
-                    existing: true
-                });
-            }
-            return res.status(409).json({
-                error: `A robot named "${finalRobotName}" already exists with a different configuration. Please choose a different name.`
-            });
-        }
-
         const robotMeta: any = {
-            name: robotName || `LLM Extract: ${prompt.substring(0, 50)}`,
+            name: finalRobotName,
             id: metaId,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -1625,6 +1629,7 @@ router.post("/sdk/extract/llm", requireAPIKey, async (req: AuthenticatedRequest,
             url: finalUrl,
             ...(compareRuns !== undefined ? { compareRuns } : {}),
             isLLM: true,
+            prompt: input.prompt,
             // Spec, sample rows and fields not found on the page.
             ...(workflowResult.aiExtract ? { aiExtract: workflowResult.aiExtract } : {}),
         };
@@ -1659,6 +1664,9 @@ router.post("/sdk/extract/llm", requireAPIKey, async (req: AuthenticatedRequest,
             }
         });
     } catch (error: any) {
+        if (error.name === 'SequelizeUniqueConstraintError' || error.parent?.code === '23505') {
+            return res.status(409).json({ error: 'A robot with this name already exists.' });
+        }
         logger.error("[SDK] Error in LLM extraction:", error);
         return res.status(500).json({
             error: "Failed to perform LLM extraction",
