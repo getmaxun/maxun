@@ -104,8 +104,8 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, operation: strin
 
 async function triggerIntegrationUpdates(runId: string, robotMetaId: string): Promise<void> {
   try {
-    addGoogleSheetUpdateTask(runId, { robotId: robotMetaId, runId, status: 'pending', retries: 5 });
-    addAirtableUpdateTask(runId, { robotId: robotMetaId, runId, status: 'pending', retries: 5 });
+    addGoogleSheetUpdateTask(runId, { robotId: robotMetaId, runId, status: 'pending', retries: 0 });
+    addAirtableUpdateTask(runId, { robotId: robotMetaId, runId, status: 'pending', retries: 0 });
 
     withTimeout(processAirtableUpdates(), 65000, 'Airtable update')
       .catch(err => logger.log('error', `Airtable update error: ${err.message}`));
