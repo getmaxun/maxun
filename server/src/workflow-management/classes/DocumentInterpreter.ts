@@ -10,7 +10,7 @@ import { OutputFormats } from '../../constants/output-formats';
 import { parseMarkdown } from '../../markdownify/markdown';
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE, XLSX_MIME_TYPE, CSV_MIME_TYPE, 
   PNG_MIME_TYPE, isImageMimeType } from '../../utils/document/documentFile';
-import { assertLlmBaseUrlAllowed, resolveOpenAiApiKey } from '../../utils/llm-endpoint';
+import { assertLlmBaseUrlAllowed, guardLlmBaseUrl, resolveOpenAiApiKey } from '../../utils/llm-endpoint';
 import { resolveLlmModel } from '../../utils/llm-models';
 
 import * as XLSX from 'xlsx';
@@ -1363,7 +1363,7 @@ class DocumentLLMClient {
     userPrompt: string,
     config: LLMConfig
   ): Promise<ProviderResult> {
-    const baseUrl = config.baseUrl || process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
+    const baseUrl = guardLlmBaseUrl(config.baseUrl || process.env.OLLAMA_BASE_URL || 'http://localhost:11434');
     await assertLlmBaseUrlAllowed(baseUrl);
 
     const model = config.model || process.env.OLLAMA_DEFAULT_MODEL || 'llama3.2:latest';
@@ -1415,7 +1415,7 @@ class DocumentLLMClient {
     const apiKey = resolveOpenAiApiKey(config.apiKey, config.baseUrl);
     if (!apiKey && !config.baseUrl) throw new Error('OpenAI API key not configured');
 
-    const baseUrl = config.baseUrl || 'https://api.openai.com/v1';
+    const baseUrl = guardLlmBaseUrl(config.baseUrl || 'https://api.openai.com/v1');
     await assertLlmBaseUrlAllowed(baseUrl);
     const model = config.model || 'gpt-4o-mini';
 
