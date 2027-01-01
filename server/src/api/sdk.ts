@@ -1076,9 +1076,17 @@ router.post("/sdk/robots/:id/runs/:runId/abort", requireAPIKey, async (req: Auth
             });
         }
 
-        await run.update({ status: 'aborted' });
+        const aborted = await run.updateIfStatus(run.status, {
+            status: 'aborted',
+            finishedAt: new Date().toLocaleString(),
+            log: 'Run aborted by user',
+        });
+        if (!aborted) {
+            return res.status(409).json({ error: 'Run state changed. Please retry.' });
+        }
+        await run.reload();
 
-        logger.info(`[SDK] Run ${runId} marked for abortion`);
+        logger.info(`[SDK] Run ${runId} aborted`);
 
         return res.status(200).json({
             message: "Run abortion initiated",

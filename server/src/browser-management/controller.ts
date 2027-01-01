@@ -160,7 +160,9 @@ export const destroyRemoteBrowser = async (id: string, userId: string): Promise<
   const destroyPromise = (async () => {
     try {
       const browserSession = browserPool.getRemoteBrowser(id);
-      if (!browserSession) {
+      if (!browserSession && browserPool.getBrowserStatus(id) === 'reserved') {
+        browserPool.deleteRemoteBrowser(id);
+      } else if (!browserSession) {
         logger.log('info', `Browser with id: ${id} not found, may have already been destroyed`);
         return true;
       }
@@ -168,7 +170,7 @@ export const destroyRemoteBrowser = async (id: string, userId: string): Promise<
       logger.log('debug', `Switching off the browser with id: ${id}`);
 
       try {
-        await browserSession.switchOff();
+        await browserSession?.switchOff();
       } catch (switchOffError) {
         logger.log('warn', `Error switching off browser ${id}: ${switchOffError}`);
       }
@@ -178,7 +180,7 @@ export const destroyRemoteBrowser = async (id: string, userId: string): Promise<
 
         const sockets = await namespace.fetchSockets();
         for (const socket of sockets) {
-          socket.disconnect(true);
+          socket.disconnect(false);
         }
 
         namespace.removeAllListeners();
@@ -201,7 +203,7 @@ export const destroyRemoteBrowser = async (id: string, userId: string): Promise<
         logger.log('warn', `Error cleaning up socket namespace for browser ${id}: ${namespaceCleanupError.message}`);
       }
 
-      return browserPool.deleteRemoteBrowser(id);
+      return !browserSession || browserPool.deleteRemoteBrowser(id);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.log('error', `Failed to destroy browser ${id}: ${errorMessage}`);
@@ -389,6 +391,7 @@ const initializeBrowserAsync = async (id: string, userId: string) => {
     };
 
     const socket = await connectWithRetry(3);
+    if (browserPool.getBrowserStatus(id) !== 'reserved') return;
     
     try {
       let browserSession: RemoteBrowser;
@@ -437,6 +440,10 @@ const initializeBrowserAsync = async (id: string, userId: string) => {
         throw initError;
       }
 
+      if (browserPool.getBrowserStatus(id) !== 'reserved') {
+        await browserSession.switchOff();
+        return;
+      }
       const upgraded = browserPool.upgradeBrowserSlot(id, browserSession);
       if (!upgraded) {
         try {
@@ -449,6 +456,7 @@ const initializeBrowserAsync = async (id: string, userId: string) => {
       
       await new Promise(resolve => setTimeout(resolve, 500));
       
+      if (browserPool.getBrowserStatus(id) !== 'ready') return;
       if (socket) {
         socket.emit('ready-for-run');
       } else {

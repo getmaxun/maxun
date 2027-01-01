@@ -39,12 +39,16 @@ export async function executeDocumentParseRun(
     if (result.links !== undefined) serializableOutput.links = result.links;
     if (result.summary !== undefined) serializableOutput.summary = [{ content: result.summary }];
 
-    await run.update({
+    const completed = await run.updateIfStatus(run.status, {
       status: 'success',
       finishedAt,
       serializableOutput: serializableOutput as any,
       log: `Parsed ${result.pageCount} page(s) successfully`,
     });
+    if (!completed) {
+      logger.info(`[document-parse-run] Run ${runId} was cancelled before it finished`);
+      return;
+    }
 
     logger.info(`[document-parse-run] Run ${runId} completed — ${result.pageCount} page(s)`);
 
@@ -75,11 +79,12 @@ export async function executeDocumentParseRun(
     logger.error(`[document-parse-run] Parse failed for run ${runId}: ${err.message}`);
 
     try {
-      await run.update({
+      const failed = await run.updateIfStatus(run.status, {
         status: 'failed',
         finishedAt,
         log: `Parsing failed: ${err.message}`,
       });
+      if (!failed) return;
     } catch (updateErr: any) {
       logger.error(`[document-parse-run] Failed to mark run ${runId} as failed: ${updateErr.message}`);
     }

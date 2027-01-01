@@ -1639,17 +1639,16 @@ router.post('/runs/abort/:id', requireSignIn, async (req: AuthenticatedRequest, 
 
     const isQueued = run.status === 'queued';
 
-    await run.update({
-      status: 'aborting'
-    });
+    const accepted = await run.updateIfStatus(run.status, isQueued ? {
+      status: 'aborted',
+      finishedAt: new Date().toLocaleString(),
+      log: 'Run aborted while queued',
+    } : { status: 'aborting' });
+    if (!accepted) {
+      return res.status(409).send({ error: 'Run state changed. Please retry.' });
+    }
 
     if (isQueued) {
-      await run.update({
-        status: 'aborted',
-        finishedAt: new Date().toLocaleString(),
-        log: 'Run aborted while queued'
-      });
-      
       return res.send({ 
         success: true, 
         message: 'Queued run aborted',
@@ -1722,7 +1721,7 @@ async function processQueuedRuns() {
       });
 
       if (!recording) {
-        await queuedRun.update({
+        await queuedRun.updateIfStatus('queued', {
           status: 'failed',
           finishedAt: new Date().toLocaleString(),
           log: 'Recording not found'
@@ -1730,16 +1729,22 @@ async function processQueuedRuns() {
         return;
       }
 
+      let newBrowserId: string | undefined;
+      let promoted = false;
       try {
-        const newBrowserId = await createRemoteBrowserForRun(userId);
+        newBrowserId = createRemoteBrowserForRun(userId);
 
-        logger.log('info', `Created and initialized browser ${newBrowserId} for queued run ${queuedRun.runId}`);
+        logger.log('info', `Reserved browser ${newBrowserId} for queued run ${queuedRun.runId}`);
 
-        await queuedRun.update({
+        promoted = await queuedRun.updateIfStatus('queued', {
           status: 'running',
           browserId: newBrowserId,
           log: 'Browser created and ready for execution'
         });
+        if (!promoted) {
+          await destroyRemoteBrowser(newBrowserId, userId);
+          return;
+        }
 
         const jobId = await addJob(QUEUE_NAMES.EXECUTE_RUN, {
           userId: userId,
@@ -1751,10 +1756,15 @@ async function processQueuedRuns() {
         
       } catch (browserError: any) {
         logger.log('error', `Failed to create browser for queued run: ${browserError.message}`);
-        await queuedRun.update({
+        if (newBrowserId) await destroyRemoteBrowser(newBrowserId, userId);
+        await Run.update({
           status: 'failed',
           finishedAt: new Date().toLocaleString(),
           log: `Failed to create browser: ${browserError.message}`
+        }, {
+          where: promoted
+            ? { id: queuedRun.id, browserId: newBrowserId, status: 'running' }
+            : { id: queuedRun.id, status: 'queued' },
         });
       }
     }
@@ -2456,7 +2466,7 @@ router.post('/runs/document-run/:id', requireSignIn, async (req: AuthenticatedRe
       robotMetaId: recording.recording_meta.id,
       startedAt: now,
       finishedAt: '',
-      browserId: uuid(),
+      browserId: runId,
       interpreterSettings: { maxConcurrency: 1, maxRepeats: 1, debug: false, robotType: 'doc-extract' },
       log: 'Document extraction queued',
       runId,
@@ -2512,7 +2522,7 @@ router.post('/runs/document-parse-run/:id', requireSignIn, async (req: Authentic
       robotMetaId: recording.recording_meta.id,
       startedAt: now,
       finishedAt: '',
-      browserId: uuid(),
+      browserId: runId,
       interpreterSettings: { maxConcurrency: 1, maxRepeats: 1, debug: false, robotType: 'doc-parse' },
       log: 'Document parse queued',
       runId,
