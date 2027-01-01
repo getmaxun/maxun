@@ -2,6 +2,7 @@ import { google } from "googleapis";
 import logger from "../../logger";
 import Run from "../../models/Run";
 import Robot from "../../models/Robot";
+import { toSheetRows } from "../../utils/sheetRows";
 
 interface GoogleSheetUpdateTask {
   robotId: string;
@@ -331,30 +332,43 @@ export async function writeDataToSheet(
       return;
     }
 
-    const expectedHeaders = Object.keys(data[0]);
-    const rows = data.map(item => Object.values(item));
-
-    const existingHeaders = 
+    const existingHeaders: string[] = 
       checkResponse.data.values && 
       checkResponse.data.values[0] ? 
       checkResponse.data.values[0].map(String) : 
       [];
 
-    const isSheetEmpty = existingHeaders.length === 0;
-    
-    const headersMatch = 
-      !isSheetEmpty &&
-      existingHeaders.length === expectedHeaders.length && 
-      expectedHeaders.every((header, index) => existingHeaders[index] === header);
+    const newSheet = toSheetRows(data);
+    const merged = toSheetRows(data, existingHeaders);
+    const newHeaders = merged.headers.slice(existingHeaders.length);
+
+    // With no field in common the header row belongs to other data, so it is left alone
+    let useExistingHeaders = newSheet.headers.some((header) => existingHeaders.includes(header));
+
+    if (useExistingHeaders && newHeaders.length > 0) {
+      try {
+        await sheets.spreadsheets.values.update({
+          spreadsheetId,
+          range: `${sheetName}!1:1`,
+          valueInputOption: 'RAW',
+          // Null cells are skipped, so the headers already there are not rewritten
+          requestBody: { values: [[...existingHeaders.map(() => null), ...newHeaders]] },
+        });
+        console.log(`Added new headers to sheet ${sheetName}: ${newHeaders.join(', ')}`);
+      } catch (error: any) {
+        useExistingHeaders = false;
+        logger.log('warn', `Could not add headers to sheet ${sheetName}: ${error.message}`);
+      }
+    }
 
     let resource;
     
-    if (isSheetEmpty || !headersMatch) {
-      resource = { values: [expectedHeaders, ...rows] };
-      console.log(`Including headers in the append operation for sheet ${sheetName}.`);
+    if (useExistingHeaders) {
+      resource = { values: merged.rows };
+      console.log(`Headers already exist in sheet ${sheetName}, only appending data rows.`);
     } else {
-      resource = { values: rows };
-      console.log(`Headers already exist and match in sheet ${sheetName}, only appending data rows.`);
+      resource = { values: [newSheet.headers, ...newSheet.rows] };
+      console.log(`Including headers in the append operation for sheet ${sheetName}.`);
     }
 
     console.log(`Attempting to write to spreadsheet: ${spreadsheetId}, sheet: ${sheetName}`);
