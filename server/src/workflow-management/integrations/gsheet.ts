@@ -2,6 +2,7 @@ import { google } from "googleapis";
 import logger from "../../logger";
 import Run from "../../models/Run";
 import Robot from "../../models/Robot";
+import { limitSheetCell } from "./gsheetCell";
 
 interface GoogleSheetUpdateTask {
   robotId: string;
@@ -212,8 +213,7 @@ async function processOutputType(
   const formattedData = data.map(item => {
     const flatRow: Record<string, any> = {};
     for (const [key, value] of Object.entries(item || {})) {
-      flatRow[key] =
-        typeof value === "object" && value !== null ? JSON.stringify(value) : value;
+      flatRow[key] = limitSheetCell(value);
     }
     return flatRow;
   });
