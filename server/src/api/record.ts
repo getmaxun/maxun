@@ -25,7 +25,7 @@ import { processRobotOutputFormats } from '../utils/output-post-processor';
 import { getRobotScrapeOptions, scrapeTimeoutBudget } from '../utils/scrapeOptions';
 import { addJob } from '../storage/graphileWorker';
 import { QUEUE_NAMES } from '../task-runner';
-import { computeNextRun, buildCronExpression, ScheduleValidationError } from '../utils/schedule';
+import { buildSchedule, ScheduleValidationError } from '../utils/schedule';
 import { compareExtractRunWithPrevious, compareRunOutputsWithPrevious } from '../utils/run-comparison';
 import { withSnakeCaseCapturedKeys } from "../../../src/helpers/jsonKeys";
 import { normalizeAndValidateRobotUrl } from '../utils/robot-updates';
@@ -1874,12 +1874,11 @@ router.post("/robots/:id/schedule", requireAPIKey, async (req: Request, res: Res
         const { runEvery, runEveryUnit, startFrom, dayOfMonth, atTimeStart, atTimeEnd, timezone } = req.body;
 
         // Validate inputs and build the cron expression (shared with the dashboard route).
-        let cronExpression: string;
-        let normalizedRunEvery: number;
+        let schedule;
         try {
-            ({ cronExpression, runEvery: normalizedRunEvery } = buildCronExpression({
+            schedule = buildSchedule({
                 runEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth,
-            }));
+            });
         } catch (validationError) {
             if (validationError instanceof ScheduleValidationError) {
                 return res.status(400).json({
@@ -1892,23 +1891,7 @@ router.post("/robots/:id/schedule", requireAPIKey, async (req: Request, res: Res
             throw validationError;
         }
 
-        const nextRunAt = computeNextRun(cronExpression, timezone);
-
-        // Single scoped update. No schedulerClaimedAt key => any stale claim is cleared.
-        await robot.update({
-            schedule: {
-                runEvery: normalizedRunEvery,
-                runEveryUnit,
-                startFrom,
-                dayOfMonth,
-                atTimeStart,
-                atTimeEnd,
-                timezone,
-                cronExpression,
-                lastRunAt: undefined,
-                nextRunAt: nextRunAt || undefined,
-            },
-        });
+        await robot.update({ schedule });
 
         capture('maxun-oss-robot-scheduled', {
             robotId: id,
@@ -1917,7 +1900,7 @@ router.post("/robots/:id/schedule", requireAPIKey, async (req: Request, res: Res
             scheduled_at: new Date().toISOString(),
         });
 
-        logger.log('info', `Scheduled robot ${id} via API (cron: ${cronExpression}, tz: ${timezone}, next: ${nextRunAt})`);
+        logger.log('info', `Scheduled robot ${id} via API (cron: ${schedule.cronExpression}, tz: ${timezone}, next: ${schedule.nextRunAt})`);
 
         const updatedRobot = await Robot.findOne({ where: { 'recording_meta.id': id }, raw: true });
 

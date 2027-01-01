@@ -14,9 +14,9 @@ import logger from "../logger";
 import { capture } from "../utils/analytics";
 import { handleRunRecording } from "./record";
 import { WorkflowEnricher } from "../sdk/workflowEnricher";
-import { cancelScheduledWorkflow, scheduleWorkflow } from '../storage/schedule';
+import { cancelScheduledWorkflow } from '../storage/schedule';
 import { encrypt } from '../utils/auth';
-import { computeNextRun, buildCronExpression, ScheduleValidationError } from "../utils/schedule";
+import { buildSchedule, ScheduleValidationError } from "../utils/schedule";
 import {
     DEFAULT_OUTPUT_FORMATS,
     parseOutputFormats,
@@ -577,12 +577,11 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
                 }
 
                 // Validate inputs and build the cron expression (shared with the other schedule routes).
-                let cronExpression: string;
-                let normalizedRunEvery: number;
+                let schedule;
                 try {
-                    ({ cronExpression, runEvery: normalizedRunEvery } = buildCronExpression({
+                    schedule = buildSchedule({
                         runEvery, runEveryUnit, startFrom, atTimeStart, atTimeEnd, timezone, dayOfMonth,
-                    }));
+                    });
                 } catch (validationError) {
                     if (validationError instanceof ScheduleValidationError) {
                         return res.status(400).json({ error: validationError.message });
@@ -590,38 +589,7 @@ router.put("/sdk/robots/:id", requireAPIKey, async (req: AuthenticatedRequest, r
                     throw validationError;
                 }
 
-                try {
-                    await cancelScheduledWorkflow(robotId);
-                } catch (cancelError) {
-                    logger.warn(`[SDK] Failed to cancel existing schedule for robot ${robotId}: ${cancelError}`);
-                }
-
-                try {
-                    await scheduleWorkflow(robotId, req.user.id, cronExpression, timezone);
-                } catch (scheduleError: any) {
-                    logger.error(`[SDK] Failed to schedule workflow for robot ${robotId}: ${scheduleError.message}`);
-                    return res.status(500).json({
-                        error: "Failed to schedule workflow",
-                        message: scheduleError.message
-                    });
-                }
-
-                const nextRunAt = computeNextRun(cronExpression, timezone);
-
-                updateData.schedule = {
-                    runEvery: normalizedRunEvery,
-                    runEveryUnit,
-                    timezone,
-                    startFrom,
-                    dayOfMonth,
-                    atTimeStart,
-                    atTimeEnd,
-                    cronExpression,
-                    lastRunAt: undefined,
-                    nextRunAt: nextRunAt || undefined,
-                };
-
-                logger.info(`[SDK] Scheduled robot ${robotId} with cron: ${cronExpression} in timezone: ${timezone}`);
+                updateData.schedule = schedule;
             }
         }
 

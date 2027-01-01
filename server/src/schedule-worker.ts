@@ -7,7 +7,7 @@ import { Op, QueryTypes, Sequelize } from 'sequelize';
 import logger from './logger';
 import Robot from './models/Robot';
 import sequelize from './storage/db';
-import { computeNextRun } from './utils/schedule';
+import { computeNextRun, isScheduledTime, StoredSchedule } from './utils/schedule';
 import { addJob } from './storage/graphileWorker';
 import { QUEUE_NAMES } from './task-runner';
 
@@ -23,7 +23,19 @@ const workerIntervals: NodeJS.Timeout[] = [];
 interface DbScheduledRobot {
   id: string;
   robotMetaId: string;
+  schedule: StoredSchedule;
+  dueAt: Date;
   userId: string;
+}
+
+// isolate invalid saved schedules so other robots can still run.
+function nextRunForRobot(schedule: StoredSchedule, now: Date) {
+  try {
+    return computeNextRun(schedule, now);
+  } catch (error) {
+    logger.log('error', `Cannot compute next run: ${error}`);
+    return undefined;
+  }
 }
 
 async function claimDueDbSchedules(): Promise<DbScheduledRobot[]> {
@@ -73,31 +85,41 @@ async function claimDueDbSchedules(): Promise<DbScheduledRobot[]> {
       const robotMetaId = robot.get('robotMetaId') as string | undefined;
       if (!robotMetaId) continue;
 
+      const schedule = robot.schedule;
+      if (!schedule?.cronExpression || !schedule.nextRunAt) continue;
+      const dueAt = new Date(schedule.nextRunAt);
+      if (!isScheduledTime(schedule, dueAt, now)) {
+        await robot.update({
+          schedule: { ...schedule, nextRunAt: nextRunForRobot(schedule, now), schedulerClaimedAt: undefined },
+        }, { transaction });
+        continue;
+      }
+
       await robot.update({
-        schedule: { ...robot.schedule, schedulerClaimedAt: now } as any,
+        schedule: { ...schedule, schedulerClaimedAt: now },
       }, { transaction });
 
-      claimed.push({ id: robot.id, robotMetaId, userId: String(robot.userId) });
+      claimed.push({ id: robot.id, robotMetaId, userId: String(robot.userId), schedule, dueAt });
     }
 
     return claimed;
   });
 }
 
-async function finalizeSchedule(robotMetaId: string, executedAt: Date): Promise<void> {
+async function finalizeSchedule(robotMetaId: string, executedAt?: Date): Promise<void> {
   try {
     const robot = await Robot.findOne({ where: { 'recording_meta.id': robotMetaId }, attributes: ['id', 'schedule'] });
     if (!robot || !robot.schedule?.cronExpression || !robot.schedule?.timezone) return;
 
-    const nextRunAt = computeNextRun(robot.schedule.cronExpression, robot.schedule.timezone) || undefined;
+    const nextRunAt = nextRunForRobot(robot.schedule, new Date());
 
     await robot.update({
       schedule: {
         ...robot.schedule,
         schedulerClaimedAt: undefined,
-        lastRunAt: executedAt,
+        lastRunAt: executedAt ?? robot.schedule.lastRunAt,
         nextRunAt,
-      } as any,
+      },
     });
 
     logger.log('info', `Updated robot ${robotMetaId} schedule - next run at: ${nextRunAt}`);
@@ -128,6 +150,11 @@ async function processDueSchedules(): Promise<void> {
 
     for (const robot of claimedRobots) {
       const executedAt = new Date();
+      if (!isScheduledTime(robot.schedule, robot.dueAt, executedAt)) {
+        await finalizeSchedule(robot.robotMetaId);
+        continue;
+      }
+
       let dispatched = false;
 
       try {
