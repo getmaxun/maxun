@@ -7,6 +7,7 @@ import { Page } from "playwright-core";
 import { InterpreterSettings } from "../../types";
 import { decrypt } from "../../utils/auth";
 import { checkRequestUrl } from "../../utils/navigation-guard";
+import { findCaptureGroup } from "../../utils/captureGroup";
 import Run from "../../models/Run";
 import { BinaryOutputService } from "../../storage/mino";
 
@@ -741,7 +742,13 @@ export class WorkflowInterpreter {
           }
 
           let actionName = "";
-          if (typeKey === "scrapeList" && data && typeof data === "object" && !Array.isArray(data)) {
+          const captureGroup = typeKey === "scrapeList" || typeKey === "scrapeSchema"
+            ? findCaptureGroup(typeKey, data, this.currentActionName || "")
+            : undefined;
+          if (captureGroup) {
+            actionName = this.currentActionName || "";
+            data = captureGroup;
+          } else if (typeKey === "scrapeList" && data && typeof data === "object" && !Array.isArray(data)) {
             const keys = Object.keys(data);
             if (keys.length === 1) {
               actionName = keys[0];

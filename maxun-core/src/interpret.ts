@@ -19,6 +19,7 @@ import {
   isAllowedByRobotsPolicy, robotsPolicyCrawlDelay, robotsPolicyFromResponse,
 } from './utils/robots';
 import { HostThrottle, UrlReservations, insertByDepth, withDeadline } from './utils/crawl';
+import { addTextCapture } from './utils/textCaptures';
 import Preprocessor from './preprocessor';
 import log, { Level } from './utils/logger';
 
@@ -115,7 +116,7 @@ export default class Interpreter extends EventEmitter {
 
   // private blocker: PlaywrightBlocker | null = null;
 
-  private cumulativeResults: Record<string, any>[] = [];
+  private cumulativeResults: Record<string, Record<string, any>[]> = {};
 
   private namedResults: Record<string, Record<string, any>> = {};
 
@@ -1197,54 +1198,17 @@ export default class Interpreter extends EventEmitter {
 
         const scrapeResult = await page.evaluate((schemaObj) => window.scrapeSchema(schemaObj), normalizedSchema);
       
-        if (!this.cumulativeResults || !Array.isArray(this.cumulativeResults)) {
-          this.cumulativeResults = [];
-        }
-      
         const resultToProcess = Array.isArray(scrapeResult) ? scrapeResult[0] : scrapeResult;
-        
-        if (this.cumulativeResults.length === 0) {
-          const newRow: Record<string, any> = {};
-          Object.entries(resultToProcess).forEach(([key, value]) => {
-            if (value !== undefined) {
-              newRow[key] = value;
-            }
-          });
-          this.cumulativeResults.push(newRow);
-        } else {
-          const lastRow = this.cumulativeResults[this.cumulativeResults.length - 1];
-          const newResultKeys = Object.keys(resultToProcess).filter(key => resultToProcess[key] !== undefined);
-          const hasRepeatedKeys = newResultKeys.some(key => lastRow.hasOwnProperty(key));
-          
-          if (hasRepeatedKeys) {
-            const newRow: Record<string, any> = {};
-            Object.entries(resultToProcess).forEach(([key, value]) => {
-              if (value !== undefined) {
-                newRow[key] = value;
-              }
-            });
-            this.cumulativeResults.push(newRow);
-          } else {
-            Object.entries(resultToProcess).forEach(([key, value]) => {
-              if (value !== undefined) {
-                lastRow[key] = value;
-              }
-            });
-          }
-        }
       
         const actionType = "scrapeSchema";
         const name = actionName || "Texts";
+        const rows = addTextCapture(this.cumulativeResults, name, resultToProcess);
 
         if (!this.namedResults[actionType]) this.namedResults[actionType] = {};
-        this.namedResults[actionType][name] = this.cumulativeResults;
+        this.namedResults[actionType][name] = rows;
 
         if (!this.serializableDataByType[actionType]) this.serializableDataByType[actionType] = {};
-        if (!this.serializableDataByType[actionType][name]) {
-          this.serializableDataByType[actionType][name] = [];
-        }
-
-        this.serializableDataByType[actionType][name] = [...this.cumulativeResults];
+        this.serializableDataByType[actionType][name] = [...rows];
 
         await this.options.serializableCallback({
           scrapeList: this.serializableDataByType['scrapeList'],
@@ -4012,7 +3976,7 @@ export default class Interpreter extends EventEmitter {
       }
 
       // Clear accumulated data to free memory
-      this.cumulativeResults = [];
+      this.cumulativeResults = {};
       this.namedResults = {};
       this.serializableDataByType = { scrapeList: {}, scrapeSchema: {}, crawl: {}, search: {} };
 
