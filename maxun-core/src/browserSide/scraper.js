@@ -415,16 +415,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
     return mbeResults;
   };
 
-  /**
- * Scrapes multiple lists of similar items based on a template item.
- * @param {Object} config - Configuration object
- * @param {string} config.listSelector - Selector for the list container(s)
- * @param {Object.<string, {selector: string, attribute?: string}>} config.fields - Fields to scrape
- * @param {number} [config.limit] - Maximum number of items to scrape per list (optional)
- * @param {boolean} [config.flexible=false] - Whether to use flexible matching for field selectors
- * @returns {Array.<Array.<Object>>} Array of arrays of scraped items, one sub-array per list
- */
-  window.scrapeList = async function ({ listSelector, fields, limit = 10 }) {
+  function createListQueries() {
     // XPath evaluation functions
     const queryInsideContext = (context, part) => {
       try {
@@ -869,6 +860,13 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
       return currentElements;
     };
 
+    return { evaluateXPath, isXPathSelector, queryElement, queryElementAll };
+  }
+
+  const { evaluateXPath, isXPathSelector, queryElement, queryElementAll } = createListQueries();
+  window.queryListElements = (selector) => queryElementAll(document, selector);
+
+  window.scrapeList = async function ({ listSelector, fields, limit = 10 }) {
     // Enhanced value extraction with context awareness
     const extractValue = (element, attribute) => {
       if (!element) return null;
@@ -1169,8 +1167,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
     console.log("List Selector:", listSelector);
     console.log("Fields:", fields);
 
-    let containers = queryElementAll(document, listSelector);
-    containers = Array.from(containers);
+    let containers = window.queryListElements(listSelector);
 
     if (containers.length === 0) {
       console.warn("❌ No containers found for listSelector:", listSelector);
@@ -1182,6 +1179,7 @@ function scrapableHeuristics(maxCountPerPage = 50, minArea = 20000, scrolls = 3,
     // For CSS selectors, try to find similar containers if needed
     if (
       !isXPathSelector(listSelector) &&
+      !listSelector.includes(">>") &&
       limit > 1 &&
       containers.length === 1
     ) {
