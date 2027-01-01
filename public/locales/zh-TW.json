@@ -1,0 +1,670 @@
+{
+  "login": {
+    "title": "歡迎使用 Maxun",
+    "email": "電子郵件",
+    "password": "密碼",
+    "button": "登入",
+    "loading": "載入中",
+    "register_prompt": "還沒有帳號嗎？",
+    "register_link": "註冊",
+    "welcome_notification": "歡迎使用 Maxun！",
+    "validation": {
+      "required_fields": "電子郵件與密碼為必填欄位",
+      "password_length": "密碼長度至少須為 6 個字元"
+    },
+    "error": {
+      "user_not_found": "使用者不存在",
+      "invalid_credentials": "電子郵件或密碼錯誤",
+      "server_error": "登入失敗，請稍後再試",
+      "generic": "發生錯誤，請再試一次"
+    }
+  },
+  "register": {
+    "title": "建立帳號",
+    "email": "電子郵件",
+    "password": "密碼",
+    "button": "註冊",
+    "loading": "載入中",
+    "register_prompt": "已經有帳號了嗎？",
+    "login_link": "登入",
+    "welcome_notification": "歡迎使用 Maxun！",
+    "validation": {
+      "email_required": "電子郵件為必填欄位",
+      "password_requirements": "密碼長度至少須為 6 個字元"
+    },
+    "error": {
+      "user_exists": "此電子郵件已被註冊",
+      "creation_failed": "無法建立帳號",
+      "server_error": "伺服器發生錯誤",
+      "generic": "註冊失敗，請再試一次"
+    }
+  },
+  "recordingtable": {
+    "run": "執行",
+    "name": "名稱",
+    "schedule": "排程",
+    "integrate": "整合",
+    "settings": "設定",
+    "options": "選項",
+    "heading": "我的機器人",
+    "new": "建立機器人",
+    "search_criteria": "請嘗試調整搜尋條件",
+    "placeholder": {
+      "title": "一切準備就緒",
+      "body": "你建立的機器人會顯示在這裡。點選「建立機器人」即可開始！",
+      "search": "沒有符合搜尋條件的機器人"
+    },
+    "modal": {
+      "title": "輸入網址",
+      "login_title": "這個網站需要登入嗎？",
+      "label": "網址",
+      "button": "開始錄製"
+    },
+    "warning_modal": {
+      "title": "偵測到使用中的瀏覽器",
+      "message": "目前已有一個瀏覽器錄製工作階段正在執行。要捨棄它並建立新的錄製嗎？",
+      "discard_and_create": "捨棄並建立新的",
+      "cancel": "取消"
+    },
+    "retrain": "重新訓練",
+    "edit": "編輯",
+    "delete": "刪除",
+    "duplicate": "複製",
+    "search": "搜尋機器人...",
+    "notifications": {
+      "delete_warning": "此機器人有相關的執行紀錄。請先刪除執行紀錄，才能刪除機器人",
+      "delete_success": "機器人已成功刪除",
+      "auth_success": "機器人驗證成功",
+      "browser_limit_warning": "遠端瀏覽器目前忙碌中。請等待幾分鐘後再試一次"
+    }
+  },
+  "mainmenu": {
+    "recordings": "機器人",
+    "runs": "執行紀錄",
+    "proxy": "代理",
+    "apikey": "API 金鑰",
+    "feedback": "加入 Maxun Cloud",
+    "apidocs": "網站轉 API"
+  },
+  "runstable": {
+    "runs": "所有執行紀錄",
+    "runStatus": "狀態",
+    "runName": "名稱",
+    "name": "名稱",
+    "startedAt": "開始時間",
+    "finishedAt": "結束時間",
+    "delete": "刪除",
+    "settings": "設定",
+    "search": "搜尋執行紀錄...",
+    "sort_tooltip": "點選以排序",
+    "placeholder": {
+      "title": "找不到執行紀錄",
+      "body": "所有機器人的執行紀錄都會顯示在這裡。機器人啟用後，其執行紀錄會記錄在此。",
+      "search": "沒有符合搜尋條件的執行紀錄"
+    },
+    "notifications": {
+      "no_runs": "找不到執行紀錄。請再試一次。",
+      "delete_success": "執行紀錄已成功刪除"
+    }
+  },
+  "proxy": {
+    "title": "代理設定",
+    "tab_standard": "標準代理",
+    "tab_rotation": "自動代理輪換",
+    "server_url": "代理伺服器網址",
+    "server_url_helper": "所有機器人使用的代理。支援 HTTP 與 SOCKS 代理。範例：http://myproxy.com:3128 或 socks5://myproxy.com:3128。簡寫格式 myproxy.com:3128 會視為 HTTP 代理。",
+    "requires_auth": "需要身分驗證嗎？",
+    "username": "使用者名稱",
+    "username_hint": "選填：在代理供應商要求填入工作階段 ID 的位置加上 {session}（例如 user-session-{session}），即可讓每次執行取得新的固定（sticky）IP。",
+    "password": "密碼",
+    "add_proxy": "新增代理",
+    "test_proxy": "測試代理",
+    "remove_proxy": "移除代理",
+    "table": {
+      "proxy_url": "代理網址",
+      "requires_auth": "需要身分驗證"
+    },
+    "coming_soon": "即將推出：開源版（基本輪換）與雲端版（進階輪換）。如果你不想自行管理基礎設施，歡迎加入雲端版候補名單，搶先體驗。",
+    "join_waitlist": "加入 Maxun Cloud 候補名單",
+    "alert": {
+      "title": "如果你的代理需要使用者名稱與密碼，請務必與代理網址分開填寫。",
+      "right_way": "正確做法",
+      "wrong_way": "錯誤做法",
+      "proxy_url": "代理網址：",
+      "username": "使用者名稱：",
+      "password": "密碼："
+    },
+    "notifications": {
+      "config_success": "代理已成功儲存",
+      "config_error": "無法儲存代理。請再試一次。",
+      "test_success": "代理運作正常",
+      "test_error": "代理測試失敗。請再試一次。",
+      "fetch_success": "代理已成功載入",
+      "remove_success": "代理已成功移除",
+      "remove_error": "無法移除代理。請再試一次。"
+    },
+    "testing": "測試中..."
+  },
+  "apikey": {
+    "title": "管理你的 API 金鑰",
+    "default_name": "Maxun API 金鑰",
+    "table": {
+      "name": "API 金鑰名稱",
+      "key": "API 金鑰",
+      "actions": "操作"
+    },
+    "actions": {
+      "copy": "複製",
+      "show": "顯示",
+      "hide": "隱藏",
+      "delete": "刪除"
+    },
+    "no_key_message": "你尚未產生 API 金鑰。",
+    "generate_button": "產生 API 金鑰",
+    "notifications": {
+      "fetch_error": "無法取得 API 金鑰 - {{error}}",
+      "generate_success": "已成功產生 API 金鑰",
+      "generate_error": "無法產生 API 金鑰 - {{error}}",
+      "delete_success": "API 金鑰已成功刪除",
+      "delete_error": "無法刪除 API 金鑰 - {{error}}",
+      "copy_success": "已成功複製 API 金鑰",
+      "copy_error": "無法複製 API 金鑰"
+    }
+  },
+  "action_description": {
+    "text": {
+      "title": "擷取文字",
+      "description": "將游標移到要擷取的文字上，點選即可選取"
+    },
+    "screenshot": {
+      "title": "擷取螢幕截圖",
+      "description": "擷取目前頁面的部分或整頁螢幕截圖。"
+    },
+    "list": {
+      "title": "擷取清單",
+      "description": "將游標移到要擷取的清單上。選取清單後，可將游標移到清單內的任何文字上，點選即可選取。"
+    },
+    "default": {
+      "title": "你想擷取哪些資料？",
+      "description": "機器人可以執行一個或多個動作。請從下列選項中選擇。"
+    },
+    "list_stages": {
+      "initial": "選取要擷取的清單以及其中的文字",
+      "pagination": "選擇機器人擷取清單其餘內容的方式",
+      "limit": "選擇要擷取的項目數量",
+      "complete": "擷取完成"
+    },
+    "actions": {
+      "text": "擷取文字",
+      "list": "擷取清單",
+      "screenshot": "擷取螢幕截圖"
+    }
+  },
+  "right_panel": {
+    "buttons": {
+      "capture_list": "擷取清單",
+      "capture_text": "擷取文字",
+      "capture_screenshot": "擷取螢幕截圖",
+      "confirm": "確認",
+      "discard": "捨棄",
+      "confirm_capture": "確認擷取",
+      "confirm_pagination": "確認",
+      "confirm_limit": "確認",
+      "confirm_reset": "確認",
+      "finish_capture": "完成擷取",
+      "back": "返回",
+      "reset": "重新開始錄製",
+      "finish": "完成",
+      "cancel": "取消",
+      "delete": "刪除"
+    },
+    "screenshot": {
+      "capture_fullpage": "擷取整頁",
+      "capture_visible": "擷取可見範圍",
+      "display_fullpage": "擷取整頁螢幕截圖",
+      "display_visible": "擷取可見範圍螢幕截圖"
+    },
+    "pagination": {
+      "title": "要如何找到頁面上的下一批清單項目？",
+      "click_next": "點選「下一頁」前往下一頁",
+      "click_load_more": "點選「載入更多」以載入更多項目",
+      "scroll_down": "向下捲動以載入更多項目",
+      "scroll_up": "向上捲動以載入更多項目",
+      "none": "沒有更多項目可載入"
+    },
+    "limit": {
+      "title": "你最多想擷取幾列資料？",
+      "custom": "自訂",
+      "enter_number": "輸入數字"
+    },
+    "fields": {
+      "label": "標籤",
+      "data": "資料",
+      "field_label": "欄位標籤",
+      "field_data": "欄位資料"
+    },
+    "messages": {
+      "list_selected": "已成功選取清單",
+      "list_empty": "已選取清單。請選取清單內的欄位。"
+    },
+    "errors": {
+      "select_pagination": "請選擇分頁類型。",
+      "select_pagination_element": "請先選取分頁元素。",
+      "select_limit": "請選擇上限，或輸入自訂上限。",
+      "invalid_limit": "請輸入有效的上限。",
+      "confirm_text_fields": "請確認所有文字欄位",
+      "unable_create_settings": "無法建立清單設定。請確認你已為清單定義欄位。",
+      "capture_text_discarded": "已捨棄文字擷取",
+      "capture_list_discarded": "已捨棄清單擷取",
+      "label_required": "標籤不可空白",
+      "duplicate_label": "此標籤已存在。請使用不重複的標籤。",
+      "no_text_captured": "請先反白並選取文字元素，再進行確認。",
+      "capture_list_first": "請先將游標移到清單上，並選取其中的文字欄位",
+      "confirm_all_list_fields": "請先確認所有已擷取的清單欄位，再繼續操作"
+    },
+    "tooltips": {
+      "capture_list_first": "請先將游標移到清單上，並選取其中的文字欄位",
+      "confirm_all_list_fields": "請先確認所有已擷取的清單欄位，再繼續操作"
+    }
+  },
+  "save_recording": {
+    "title": "儲存機器人",
+    "robot_name": "名稱",
+    "buttons": {
+      "save": "儲存",
+      "confirm": "確認"
+    },
+    "notifications": {
+      "save_success": "機器人已成功儲存",
+      "retrain_success": "機器人已成功重新訓練",
+      "save_error": "儲存機器人時發生錯誤"
+    },
+    "errors": {
+      "user_not_logged": "使用者尚未登入，無法儲存錄製內容。",
+      "exists_warning": "已有同名的機器人，請確認是否覆寫該機器人。",
+      "name_exists": "已有同名的機器人。請使用其他名稱。",
+      "no_actions_performed": "無法儲存機器人。儲存前請至少執行一次擷取動作。"
+    },
+    "tooltips": {
+      "saving": "正在最佳化並儲存工作流程",
+      "optimizing": "正在最佳化工作流程"
+    }
+  },
+  "browser_recording": {
+    "modal": {
+      "confirm_discard": "確定要捨棄這次錄製嗎？",
+      "confirm_reset": "確定要重新開始錄製嗎？",
+      "reset_warning": "這會清除目前工作階段中先前擷取的所有內容，並針對同一個網站重新開始錄製工作階段。"
+    },
+    "notifications": {
+      "terminated": "目前的錄製已終止",
+      "environment_reset": "瀏覽器環境已重設",
+      "reset_successful": "已成功重設所有擷取內容，並回到初始狀態",
+      "timeout_discarded": "錄製工作階段已超過 10 分鐘而逾時，系統已自動捨棄。"
+    }
+  },
+  "interpretation_log": {
+    "titles": {
+      "output_preview": "輸出資料預覽",
+      "screenshot": "螢幕截圖"
+    },
+    "messages": {
+      "additional_rows": "完成錄製後，將會擷取其餘的資料列。",
+      "successful_training": "你已成功訓練機器人執行動作！點選下方按鈕，即可預覽機器人將擷取的資料。",
+      "no_selection": "你似乎尚未選取任何要擷取的內容。選取後，機器人會在這裡顯示選取內容的預覽。"
+    },
+    "data_sections": {
+      "binary_received": "---------- 已接收二進位輸出資料 ----------",
+      "serializable_received": "---------- 已接收可序列化的輸出資料 ----------",
+      "mimetype": "MIME 類型：",
+      "image_below": "圖片顯示如下：",
+      "separator": "--------------------------------------------------"
+    },
+    "notifications": {
+      "reset_success": "已成功重設輸出預覽"
+    }
+  },
+  "interpretation_buttons": {
+    "buttons": {
+      "preview": "預覽輸出資料",
+      "reset": "重設",
+      "yes": "是",
+      "no": "否"
+    },
+    "messages": {
+      "extracting": "正在擷取資料...請稍候",
+      "restart_required": "更新錄製內容後，請重新啟動解譯",
+      "run_finished": "執行完成",
+      "run_failed": "無法開始執行"
+    },
+    "modal": {
+      "use_previous": "要將你先前的選取內容作為執行此動作的條件嗎？",
+      "previous_action": "你先前的動作是：",
+      "element_text": "目標元素的文字為 "
+    },
+    "notifications": {
+      "reset_success": "已成功重設輸出預覽"
+    }
+  },
+  "recording_page": {
+    "loader": {
+      "browser_startup": "正在啟動瀏覽器...請稍候"
+    }
+  },
+  "integration_settings": {
+    "title": "整合設定",
+    "descriptions": {
+      "authenticated_as": "已驗證身分：{{email}}"
+    },
+    "buttons": {
+      "submit": "送出",
+      "remove_integration": "移除整合"
+    },
+    "google": {
+      "title": "整合 Google 試算表",
+      "descriptions": {
+        "sync_info": "啟用此選項後，每當這個機器人成功執行任務，擷取到的資料就會附加到你的 Google 試算表。",
+        "authenticated_as": "已驗證身分：{{email}}"
+      },
+      "alerts": {
+        "success": {
+          "title": "已成功整合 Google 試算表。",
+          "content": "每當這個機器人成功執行，擷取到的資料就會附加到你的 {{sheetName}} Google 試算表。查看資料更新請點",
+          "here": "這裡",
+          "note": "注意：",
+          "sync_limitation": "整合 Google 試算表之前擷取的資料不會同步到 Google 試算表，只有整合之後擷取的資料才會同步。"
+        }
+      },
+      "buttons": {
+        "authenticate": "使用 Google 驗證",
+        "fetch_sheets": "取得 Google 試算表",
+        "remove_integration": "移除整合",
+        "submit": "送出"
+      },
+      "fields": {
+        "select_sheet": "選擇 Google 試算表",
+        "selected_sheet": "已選擇的試算表：{{name}}（ID：{{id}}）"
+      },
+      "errors": {
+        "auth_error": "使用 Google 驗證時發生錯誤",
+        "fetch_error": "取得試算表檔案時發生錯誤：{{message}}",
+        "update_error": "更新 Google 試算表 ID 時發生錯誤：{{message}}",
+        "remove_error": "移除 Google 試算表整合時發生錯誤：{{message}}"
+      },
+      "notifications": {
+        "sheet_selected": "已成功選擇 Google 試算表",
+        "integration_removed": "已成功移除 Google 試算表整合"
+      }
+    },
+    "airtable": {
+      "title": "整合 Airtable",
+      "descriptions": {
+        "sync_info": "啟用此選項後，每當這個機器人成功執行任務，擷取到的資料就會附加到你的 Airtable Base。",
+        "authenticated_as": "已成功通過 Airtable 驗證。現在可以選擇要整合的 Base 與資料表。"
+      },
+      "alerts": {
+        "success": {
+          "title": "已成功整合 Airtable Base",
+          "content": "每當這個機器人成功執行，擷取到的資料就會附加到你的 {{baseName}} Base 與 {{tableName}} 資料表。查看更新請點",
+          "here": "這裡",
+          "note": "注意：",
+          "sync_limitation": "只有整合之後擷取的資料才會同步到 Airtable。"
+        }
+      },
+      "buttons": {
+        "authenticate": "連接 Airtable",
+        "fetch_bases": "取得 Airtable Base",
+        "fetch_tables": "取得 Airtable 資料表",
+        "remove_integration": "移除整合",
+        "submit": "選擇 Base 與資料表"
+      },
+      "fields": {
+        "select_base": "選擇 Airtable Base",
+        "select_table": "選擇 Airtable 資料表",
+        "selected_base": "已選擇的 Base：{{name}}",
+        "selected_table": "已選擇的資料表：{{name}}"
+      },
+      "errors": {
+        "auth_error": "使用 Airtable 驗證時發生錯誤",
+        "fetch_error": "取得 Airtable Base 時發生錯誤：{{message}}",
+        "fetch_tables_error": "取得 Airtable 資料表時發生錯誤：{{message}}",
+        "update_error": "更新 Airtable Base 時發生錯誤：{{message}}",
+        "remove_error": "移除 Airtable 整合時發生錯誤：{{message}}"
+      },
+      "notifications": {
+        "base_selected": "已成功選擇 Airtable Base",
+        "table_selected": "已成功選擇 Airtable 資料表",
+        "integration_removed": "已成功移除 Airtable 整合",
+        "auth_success": "Airtable 驗證成功"
+      }
+    }
+  },
+  "robot_duplication": {
+    "title": "複製機器人",
+    "descriptions": {
+      "purpose": "複製機器人適合用來從結構相同的頁面擷取資料。",
+      "example": "範例：如果你已為 <0>{{url1}}</0> 建立機器人，就可以複製它來抓取類似的頁面（例如 <1>{{url2}}</1>），不必從頭訓練機器人。",
+      "warning": "⚠️ 請確認新頁面的結構與原始頁面相同。"
+    },
+    "fields": {
+      "target_url": "目標網址",
+      "new_name": "機器人名稱"
+    },
+    "buttons": {
+      "duplicate": "複製機器人",
+      "cancel": "取消"
+    },
+    "notifications": {
+      "robot_not_found": "找不到機器人的詳細資料。請再試一次。",
+      "url_required": "目標網址為必填欄位。",
+      "name_required": "機器人名稱為必填欄位。",
+      "duplicate_success": "機器人已成功複製。",
+      "duplicate_error": "無法更新目標網址。請再試一次。",
+      "unknown_error": "更新目標網址時發生錯誤。"
+    }
+  },
+  "robot_settings": {
+    "title": "設定",
+    "target_url": "目標網址",
+    "robot_id": "機器人 ID",
+    "robot_limit": "擷取上限",
+    "created_by_user": "建立者",
+    "created_at": "機器人建立時間",
+    "compare_runs": "啟用監控",
+    "errors": {
+      "robot_not_found": "找不到機器人的詳細資料。請再試一次。",
+      "update_failed": "無法更新機器人設定。請再試一次。"
+    },
+    "buttons": {
+      "close": "關閉"
+    }
+  },
+  "robot_edit": {
+    "title": "編輯機器人",
+    "change_name": "名稱",
+    "robot_limit": "擷取上限",
+    "save": "儲存變更",
+    "cancel": "取消",
+    "notifications": {
+      "update_success": "機器人已成功更新。",
+      "update_failed": "無法更新機器人。請再試一次。",
+      "update_error": "更新機器人時發生錯誤。"
+    }
+  },
+  "schedule_settings": {
+    "title": "排程設定",
+    "run_every": "執行間隔",
+    "start_from": "開始於",
+    "on_day": "執行日期",
+    "at_around": "大約時間",
+    "timezone": "時區",
+    "buttons": {
+      "delete_schedule": "刪除排程",
+      "save_schedule": "儲存排程",
+      "cancel": "取消"
+    },
+    "labels": {
+      "in_between": "時間區間",
+      "run_once_every": "執行頻率：每",
+      "start_from_label": "開始於",
+      "on_day_of_month": "每月執行日",
+      "on_day": {
+        "st": "日",
+        "nd": "日",
+        "rd": "日",
+        "th": "日"
+      }
+    }
+  },
+  "main_page": {
+    "notifications": {
+      "interpretation_success": "機器人 {{name}} 解譯成功",
+      "interpretation_failed": "無法解譯機器人 {{name}}",
+      "run_started": "正在執行機器人：{{name}}",
+      "run_start_failed": "無法執行機器人：{{name}}",
+      "schedule_success": "機器人 {{name}} 排程成功",
+      "schedule_failed": "無法為機器人 {{name}} 排程",
+      "abort_success": "已成功中止機器人 {{name}} 的解譯",
+      "abort_failed": "無法中止機器人 {{name}} 的解譯",
+      "abort_initiated": "正在中止機器人 {{name}} 的解譯",
+      "connection_failed": "機器人 {{name}} 無法連線到瀏覽器"
+    },
+    "menu": {
+      "recordings": "機器人",
+      "runs": "執行紀錄",
+      "proxy": "代理",
+      "apikey": "API 金鑰"
+    }
+  },
+  "browser_window": {
+    "attribute_modal": {
+      "title": "選擇屬性",
+      "notifications": {
+        "list_select_success": "已成功選取清單。請選取要擷取的文字資料。",
+        "pagination_select_success": "已成功選取分頁元素。"
+      }
+    },
+    "attribute_options": {
+      "anchor": {
+        "text": "文字：{{text}}",
+        "url": "網址：{{url}}"
+      },
+      "image": {
+        "alt_text": "替代文字：{{altText}}",
+        "image_url": "圖片網址：{{imageUrl}}"
+      },
+      "default": {
+        "text": "文字：{{text}}"
+      }
+    }
+  },
+  "runs_table": {
+    "run_type_chips": {
+      "manual_run": "手動",
+      "scheduled_run": "排程",
+      "api": "API",
+      "sdk": "SDK",
+      "mcp": "MCP",
+      "cli": "CLI",
+      "unknown_run_type": "未知的執行類型"
+    },
+    "run_status_chips": {
+      "success": "成功",
+      "running": "執行中",
+      "scheduled": "已排程",
+      "queued": "排隊中",
+      "failed": "失敗",
+      "aborted": "已中止"
+    },
+    "run_settings_modal": {
+      "title": "執行設定",
+      "labels": {
+        "run_id": "執行 ID",
+        "run_by_user": "執行使用者",
+        "run_by_schedule": "執行排程 ID",
+        "run_by_api": "透過 API 執行",
+        "run_type": "執行類型",
+        "run_by_cli": "透過 CLI 執行",
+        "run_by_mcp": "透過 MCP 執行",
+        "run_by_sdk": "透過 SDK 執行",
+        "run_by_unknown": "執行來源不明"
+      }
+    }
+  },
+  "run_content": {
+    "tabs": {
+      "output_data": "輸出資料",
+      "log": "記錄檔"
+    },
+    "buttons": {
+      "stop": "停止"
+    },
+    "loading": "正在擷取資料...",
+    "empty_output": "沒有可用的輸出資料",
+    "captured_data": {
+      "title": "擷取到的資料",
+      "download_csv": "下載 CSV",
+      "view_full": "檢視完整資料",
+      "items": "個項目",
+      "schema_title": "擷取到的文字",
+      "list_title": "擷取到的清單"
+    },
+    "captured_screenshot": {
+      "title": "擷取到的螢幕截圖",
+      "download": "下載",
+      "render_failed": "無法顯示螢幕截圖"
+    }
+  },
+  "navbar": {
+    "project_name": "Maxun",
+    "notifications": {
+      "success": {
+        "logout": "已成功登出"
+      },
+      "errors": {
+        "logout": {
+          "unauthorized": "你沒有執行此操作的權限",
+          "server": "登出時伺服器發生錯誤",
+          "network": "登出時發生網路錯誤",
+          "unknown": "登出時發生未預期的錯誤"
+        }
+      }
+    },
+    "upgrade": {
+      "button": "升級",
+      "modal": {
+        "up_to_date": "🎉 你使用的已是最新版本！",
+        "new_version_available": "有新版本可用：{{version}}。升級到最新版本即可獲得錯誤修正、功能改進與新功能！",
+        "view_updates": "查看所有更新內容請點",
+        "view_updates_link": "這裡",
+        "tabs": {
+          "manual_setup": "手動安裝版升級",
+          "docker_setup": "Docker Compose 安裝版升級"
+        }
+      }
+    },
+    "menu_items": {
+      "logout": "登出",
+      "discord": "Discord",
+      "youtube": "YouTube",
+      "twitter": "Twitter (X)",
+      "language": "語言"
+    },
+    "recording": {
+      "discard": "捨棄"
+    }
+  },
+  "language_menu": {
+    "en": "英文",
+    "es": "西班牙文",
+    "ja": "日文",
+    "zh": "簡體中文",
+    "zh-TW": "繁體中文",
+    "de": "德文",
+    "tr": "土耳其文",
+    "ko": "韓文",
+    "he": "希伯來文",
+    "az": "亞塞拜然文",
+    "ar": "阿拉伯文"
+  }
+}
