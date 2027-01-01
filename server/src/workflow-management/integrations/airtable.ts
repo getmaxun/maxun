@@ -451,7 +451,10 @@ export async function writeDataToAirtable(
       const dataFields = [...new Set(processedData.flatMap(row => Object.keys(row)))];
       console.log(`Found ${dataFields.length} fields in data: ${dataFields.join(', ')}`);
 
-      const existingFields = await getExistingFields(base, tableName);
+      const fieldTypes = await getTableFieldTypes(baseId, tableId, tableName, accessToken);
+      const existingFields = Object.keys(fieldTypes).length > 0
+        ? Object.keys(fieldTypes)
+        : await getExistingFields(base, tableName);
       const missingFields = dataFields.filter(field => !existingFields.includes(field));
       
       if (missingFields.length > 0) {
@@ -461,9 +464,13 @@ export async function writeDataToAirtable(
           const sampleRow = processedData.find(row => field in row && row[field] !== '');
           if (sampleRow) {
             const sampleValue = sampleRow[field];
-            const options = getFieldOptions(inferFieldType(sampleValue), processedData.map(row => row[field]));
+            const fieldType = inferFieldType(sampleValue);
+            const options = getFieldOptions(fieldType, processedData.map(row => row[field]));
             try {
-              await createAirtableField(baseId, tableName, field, sampleValue, accessToken, tableId, options);
+              const created = await createAirtableField(baseId, tableName, field, sampleValue, accessToken, tableId, options);
+              if (created) {
+                fieldTypes[field] = created.type || fieldType;
+              }
               console.log(`Successfully created field: ${field}`);
               await new Promise(resolve => setTimeout(resolve, 200));
             } catch (fieldError: any) {
@@ -474,7 +481,7 @@ export async function writeDataToAirtable(
       }
 
       console.log(`Appending all ${processedData.length} records to Airtable`);
-      const recordsToCreate = processedData.map(record => ({ fields: arraysToText(record) }));
+      const recordsToCreate = processedData.map(record => ({ fields: arraysToText(record, fieldTypes) }));
       
       const BATCH_SIZE = 10;
       for (let i = 0; i < recordsToCreate.length; i += BATCH_SIZE) {
@@ -572,6 +579,36 @@ async function getExistingFields(base: Airtable.Base, tableName: string): Promis
   }
 }
 
+async function getTableFieldTypes(
+  baseId: string,
+  tableId: string,
+  tableName: string,
+  accessToken: string
+): Promise<Record<string, string>> {
+  try {
+    const response = await axios.get(
+      `https://api.airtable.com/v0/meta/bases/${baseId}/tables`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    const tables: Array<{ id?: string; name?: string; fields?: Array<{ name?: string; type?: string }> }> =
+      response.data?.tables || [];
+    const table = tables.find(t => t.id === tableId) || tables.find(t => t.name === tableName);
+    const fieldTypes: Record<string, string> = {};
+    for (const field of table?.fields || []) {
+      if (field.name && field.type) {
+        fieldTypes[field.name] = field.type;
+      }
+    }
+    return fieldTypes;
+  } catch (error: any) {
+    if (error.response?.status === 401) {
+      throw error;
+    }
+    console.warn(`Warning: Error fetching table schema: ${error.message}`);
+    return {};
+  }
+}
+
 async function createAirtableField(
   baseId: string,
   tableName: string,
@@ -581,7 +618,7 @@ async function createAirtableField(
   tableId: string,
   options?: Record<string, any>,
   retries = MAX_RETRIES
-): Promise<void> {
+): Promise<{ type?: string } | undefined> {
   try {
     const fieldType = inferFieldType(sampleValue);
     
@@ -639,15 +676,24 @@ function getNumberPrecision(values: any[]): number {
   return precision;
 }
 
-// Lists such as crawled links are written as text, one item per line
-function arraysToText(record: Record<string, any>): Record<string, any> {
+const TEXT_FIELD_TYPES = new Set(['multilineText', 'singleLineText', 'richText']);
+
+// Lists such as crawled links are written as text only for text columns,
+// preserving native arrays for existing array-typed columns.
+function arraysToText(
+  record: Record<string, any>,
+  fieldTypes: Record<string, string>
+): Record<string, any> {
   return Object.fromEntries(
-    Object.entries(record).map(([key, value]) => [
-      key,
-      Array.isArray(value)
-        ? value.map(item => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join('\n')
-        : value,
-    ])
+    Object.entries(record).map(([key, value]) => {
+      const fieldType = fieldTypes[key];
+      return [
+        key,
+        Array.isArray(value) && fieldType !== undefined && TEXT_FIELD_TYPES.has(fieldType)
+          ? value.map(item => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join('\n')
+          : value,
+      ];
+    })
   );
 }
 

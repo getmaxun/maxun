@@ -12,15 +12,30 @@ const REQUIRED_OPTIONS: Record<string, string[]> = {
   multipleRecordLinks: ['linkedTableId'],
 };
 
-// Empty table that, like Airtable, refuses fields without their required options
-// and records that use a field the table does not have.
-function simulateAirtable(t: TestContext) {
-  const fields: Record<string, any> = {};
+const ARRAY_FIELD_TYPES = new Set(['multipleSelects', 'multipleRecordLinks']);
+const TEXT_FIELD_TYPES = new Set(['multilineText', 'singleLineText', 'richText']);
+
+// Simulates Airtable: refuses fields without their required options, unknown
+// columns, and array/text type mismatches on existing columns.
+function simulateAirtable(
+  t: TestContext,
+  initialFields: Array<{ name: string; type: string; options?: any }> = [],
+  initialRecords: Record<string, any>[] = [],
+) {
+  const fields: Record<string, any> = Object.fromEntries(
+    initialFields.map(field => [field.name, field]),
+  );
   const records: any[] = [];
 
   t.mock.method(console, 'log', () => {});
   t.mock.method(Robot, 'findOne', async () => ({ get: () => 'token' }) as any);
+  t.mock.method(axios, 'get', async () => ({
+    data: { tables: [{ id: 'tbl', name: 'Table', fields: Object.values(fields) }] },
+  }) as any);
   t.mock.method(axios, 'post', async (_url: string, field: any) => {
+    if (fields[field.name]) {
+      throw Object.assign(new Error('Field already exists'), { response: { status: 422 } });
+    }
     const missing = (REQUIRED_OPTIONS[field.type] || []).filter(name => field.options?.[name] === undefined);
     if (missing.length > 0) {
       throw Object.assign(new Error('Invalid options'), { response: { status: 422 } });
@@ -29,12 +44,21 @@ function simulateAirtable(t: TestContext) {
     return { data: field };
   });
 
+  const existingRows = initialRecords.map((row, idx) => ({ id: `rec${idx}`, fields: row }));
   const table = {
-    select: () => ({ all: async () => [], firstPage: async () => [] }),
+    select: () => ({ all: async () => existingRows, firstPage: async () => existingRows }),
     create: async (batch: any[]) => {
       for (const record of batch) {
-        const unknown = Object.keys(record.fields).find(name => !fields[name]);
-        if (unknown) throw new Error(`Unknown field name: "${unknown}"`);
+        for (const [name, value] of Object.entries(record.fields)) {
+          const field = fields[name];
+          if (!field) throw new Error(`Unknown field name: "${name}"`);
+          if (ARRAY_FIELD_TYPES.has(field.type) && !Array.isArray(value)) {
+            throw new Error(`Invalid value for column "${name}": expected array`);
+          }
+          if (TEXT_FIELD_TYPES.has(field.type) && Array.isArray(value)) {
+            throw new Error(`Invalid value for column "${name}": expected text`);
+          }
+        }
         records.push(record.fields);
       }
     },
@@ -74,4 +98,60 @@ test('booleans and lists of objects are written', async (t) => {
   assert.deepEqual(fields.inStock.options, { icon: 'check', color: 'greenBright' });
   assert.equal(fields.offers.type, 'multilineText');
   assert.deepEqual(records, [{ inStock: true, offers: '{"id":1}\n{"id":2}' }]);
+});
+
+test('preserves arrays for existing multipleSelects and multipleRecordLinks columns', async (t) => {
+  const { fields, records } = simulateAirtable(t, [
+    { name: 'tags', type: 'multipleSelects', options: { choices: [{ name: 'A' }, { name: 'B' }] } },
+    { name: 'related', type: 'multipleRecordLinks', options: { linkedTableId: 'tblOther' } },
+    { name: 'notes', type: 'multilineText' },
+  ]);
+
+  await write([
+    {
+      tags: ['A', 'B'],
+      related: ['rec1', 'rec2'],
+      notes: ['line 1', 'line 2'],
+      links: ['https://example.com/a', 'https://example.com/b'],
+    },
+    {
+      tags: [],
+      related: [],
+      notes: [],
+      links: [],
+    },
+  ]);
+
+  assert.equal(fields.links.type, 'multilineText');
+  assert.deepEqual(records, [
+    {
+      tags: ['A', 'B'],
+      related: ['rec1', 'rec2'],
+      notes: 'line 1\nline 2',
+      links: 'https://example.com/a\nhttps://example.com/b',
+    },
+    {
+      tags: [],
+      related: [],
+      notes: '',
+      links: '',
+    },
+  ]);
+});
+
+test('preserves arrays for existing columns when metadata lookup fails', async (t) => {
+  const { fields, records } = simulateAirtable(
+    t,
+    [{ name: 'tags', type: 'multipleSelects', options: { choices: [{ name: 'A' }, { name: 'B' }] } }],
+    [{ tags: ['A'] }],
+  );
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(axios, 'get', async () => {
+    throw Object.assign(new Error('Forbidden'), { response: { status: 403 } });
+  });
+
+  await write([{ tags: ['A', 'B'], links: ['https://example.com/a'] }]);
+
+  assert.equal(fields.links.type, 'multilineText');
+  assert.deepEqual(records, [{ tags: ['A', 'B'], links: 'https://example.com/a' }]);
 });
