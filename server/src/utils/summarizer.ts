@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { resolveLlmModel } from './llm-models';
+import { openAiGenerationParams, resolveLlmModel } from './llm-models';
 import axios from 'axios';
 import logger from '../logger';
 import { LLMConfig } from '../sdk/browserAgent';
@@ -199,8 +199,7 @@ export async function summarizeMarkdown(markdown: string, llmConfig?: LLMConfig)
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: userPrompt },
         ],
-        max_tokens: MAX_TOKENS,
-        temperature: 0.1,
+        ...openAiGenerationParams(model, MAX_TOKENS, 0.1),
       },
       {
         headers: {

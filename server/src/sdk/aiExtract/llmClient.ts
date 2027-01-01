@@ -12,7 +12,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import axios from 'axios';
 import logger from '../../logger';
-import { resolveLlmModel } from '../../utils/llm-models';
+import { openAiGenerationParams, resolveLlmModel } from '../../utils/llm-models';
 import { LLM_AGENTS, guardLlmBaseUrl, resolveOpenAiApiKey } from '../../utils/llm-endpoint';
 
 export interface AiExtractLlmConfig {
@@ -131,8 +131,7 @@ async function callProvider(config: AiExtractLlmConfig, opts: JsonCallOptions, s
         { role: 'system', content: opts.system },
         { role: 'user', content: opts.user },
       ],
-      max_tokens: maxTokens,
-      temperature: 0,
+      ...openAiGenerationParams(model, maxTokens, 0),
     }, {
       headers: {
         Authorization: `Bearer ${resolveOpenAiApiKey(config.apiKey, config.baseUrl)}`,
