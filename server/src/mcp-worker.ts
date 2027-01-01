@@ -105,6 +105,15 @@ const describeTarget = (url: string) => {
 };
 
 /**
+ * Number of captured rows in a run's textData or listData. Both are objects
+ * keyed by action name ({ "List 1": [rows] }), not arrays. Counted like the
+ * webhook totals: every row of a group, or 1 for a group stored as one object.
+ */
+const countCapturedRows = (groups: any): number =>
+  Object.values(groups || {}).reduce((total: number, rows: any) =>
+    total + (Array.isArray(rows) ? rows.length : rows && typeof rows === 'object' ? 1 : 0), 0);
+
+/**
  * Formats a run's output for an MCP client. Page content (markdown, text, html,
  * summaries, smart-query answers) is returned as plain text blocks rather than
  * escaped JSON strings; structured data stays JSON.
@@ -587,8 +596,8 @@ class MaxunMCPWorker {
           let totalScreenshots = 0;
 
           successfulRuns.forEach((run: any) => {
-            if (run.data.textData) totalTextItems += run.data.textData.length;
-            if (run.data.listData) totalListItems += run.data.listData.length;
+            totalTextItems += countCapturedRows(run.data.textData);
+            totalListItems += countCapturedRows(run.data.listData);
             if (run.screenshots) totalScreenshots += run.screenshots.length;
           });
 
