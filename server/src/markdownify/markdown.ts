@@ -77,7 +77,7 @@ const _turndown = (() => {
           node.getAttribute("title")?.trim() ||
           getDomainFromUrl(node.getAttribute("href")) ||
           ""
-        );
+        ).replace(/\\/g, "\\\\");
       }
 
       if (!text) return "";
@@ -127,7 +127,7 @@ const _turndown = (() => {
         } catch { }
       }
       // Standard markdown for images without alt text (no invented "Image" label).
-      return `![${alt.replace(/[\[\]]/g, "")}](${src})`;
+      return `![${alt.replace(/[\[\]]/g, "").replace(/\\/g, "\\\\")}](${src})`;
     },
   });
 
@@ -457,11 +457,14 @@ function fixBrokenLinks(md: string): string {
     return part.split("\n\n").map(paragraph => {
       if (!paragraph.includes("[") || !paragraph.includes("\n")) return paragraph;
       let depth = 0;
+      let escaped = false;
       let result = "";
       for (const ch of paragraph) {
-        if (ch === "[") depth++;
-        if (ch === "]") depth = Math.max(0, depth - 1);
+        // Turndown escapes the brackets of page text (\[), only links and images have bare ones.
+        if (ch === "[" && !escaped) depth++;
+        if (ch === "]" && !escaped) depth = Math.max(0, depth - 1);
         result += depth > 0 && ch === "\n" ? "\\\n" : ch;
+        escaped = ch === "\\" && !escaped;
       }
       return result;
     }).join("\n\n");
