@@ -8,6 +8,7 @@ import { Router, Request, Response } from 'express';
 import { requireAPIKey } from "../middlewares/api";
 import Robot from "../models/Robot";
 import Run from "../models/Run";
+import { runTextAndLinks } from "../utils/runFormats";
 import { v4 as uuid } from 'uuid';
 import { WorkflowFile } from "maxun-core";
 import logger from "../logger";
@@ -776,16 +777,8 @@ router.post("/sdk/robots/:id/execute", requireAPIKey, async (req: AuthenticatedR
             searchData = run.serializableOutput.search;
         }
 
-        let text: string | undefined = undefined;
-        if (run.serializableOutput?.text && Array.isArray(run.serializableOutput.text)) {
-            text = run.serializableOutput.text[0]?.content || undefined;
-        }
-
+        const { text, links } = runTextAndLinks(run.serializableOutput);
         const scrapeOutput = run.serializableOutput?.scrape as Record<string, any> | undefined;
-        if (!text && scrapeOutput?.text && Array.isArray(scrapeOutput.text)) {
-            text = scrapeOutput.text[0]?.content || undefined;
-        }
-
         let markdown: string | undefined = undefined;
         let html: string | undefined = undefined;
         let rawHtml: string | undefined = undefined;
@@ -832,7 +825,8 @@ router.post("/sdk/robots/:id/execute", requireAPIKey, async (req: AuthenticatedR
                     listData: withSnakeCaseKeys(listData),
                     crawlData: crawlData,
                     searchData: searchData,
-                    text: text,
+                    text,
+                    links,
                     markdown: markdown,
                     html: html,
                     ...(rawHtml ? { rawHtml } : {}),
