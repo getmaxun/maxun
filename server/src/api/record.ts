@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { requireAPIKey } from "../middlewares/api";
 import Robot from "../models/Robot";
 import Run from "../models/Run";
+import { runTextAndLinks } from "../utils/runFormats";
 import { getDecryptedProxyConfig } from "../routes/proxy";
 import { v4 as uuid } from "uuid";
 import { createRemoteBrowserForRun, destroyRemoteBrowser } from "../browser-management/controller";
@@ -365,6 +366,8 @@ router.get("/robots/:id/runs",requireAPIKey, async (req: Request, res: Response)
 
 
 function formatRunResponse(run: any) {
+    const output = run.serializableOutput || {};
+    const { text, links } = runTextAndLinks(output);
     const formattedRun = {
         id: run.id,
         status: run.status,
@@ -389,14 +392,13 @@ function formatRunResponse(run: any) {
             markdown: '',
             html: '',
             rawHtml: undefined as string | undefined,
-            links: [] as string[],
+            text,
+            links: links ?? [],
             summary: null as string | null,
             promptResult: null as any
         },
         screenshots: [] as any[],
     };
-
-    const output = run.serializableOutput || {};
 
     if (output.scrapeSchema && typeof output.scrapeSchema === 'object') {
         formattedRun.data.textData = withSnakeCaseCapturedKeys(output.scrapeSchema);
