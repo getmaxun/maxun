@@ -1672,6 +1672,8 @@ router.post("/sdk/extract/llm", requireAPIKey, async (req: AuthenticatedRequest,
  */
 const documentUpload = multer({
     storage: multer.memoryStorage(),
+    // Clients send the file name as UTF-8, multer reads it as latin1 by default
+    defParamCharset: 'utf8',
     limits: { fileSize: MAX_FILE_SIZE_BYTES },
     fileFilter: (_req, file, cb) => {
         const allowedMimeTypes = [
