@@ -51,6 +51,8 @@ const sanitizeRobotMeta = (robot: any): any => {
 
 const documentUpload = multer({
   storage: multer.memoryStorage(),
+  // Browsers send the file name as UTF-8, multer reads it as latin1 by default
+  defParamCharset: 'utf8',
   limits: { fileSize: MAX_FILE_SIZE_BYTES },
   fileFilter: (_req, file, cb) => {
     if (normalizeDocumentMimeType(file.mimetype, file.originalname)) {
