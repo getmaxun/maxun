@@ -19,6 +19,7 @@ import {
   isAllowedByRobotsPolicy, robotsPolicyCrawlDelay, robotsPolicyFromResponse,
 } from './utils/robots';
 import { HostThrottle, UrlReservations, insertByDepth, withDeadline } from './utils/crawl';
+import { parseSitemapLoc } from './utils/sitemap';
 import Preprocessor from './preprocessor';
 import log, { Level } from './utils/logger';
 
@@ -1742,7 +1743,7 @@ export default class Interpreter extends EventEmitter {
             try {
               const sitemapUrl = `${parsedBase.protocol}//${parsedBase.host}/sitemap.xml`;
 
-              const sitemapUrls = await page.evaluate((url) => {
+              const sitemapUrls = (await page.evaluate((url) => {
                 return new Promise<string[]>((resolve) => {
                   const xhr = new XMLHttpRequest();
                   xhr.open('GET', url, true);
@@ -1761,7 +1762,7 @@ export default class Interpreter extends EventEmitter {
                   };
                   xhr.send();
                 });
-              }, sitemapUrl);
+              }, sitemapUrl)).map(parseSitemapLoc);
 
               if (sitemapUrls.length > 0) {
                 const nestedSitemaps = sitemapUrls.filter(url =>
@@ -1782,7 +1783,7 @@ export default class Interpreter extends EventEmitter {
                 for (const nestedUrl of nestedSitemaps.slice(0, 10)) {
                   try {
                     this.log(`Fetching nested sitemap: ${nestedUrl}`, Level.LOG);
-                    const nestedUrls = await page.evaluate((url) => {
+                    const nestedUrls = (await page.evaluate((url) => {
                       return new Promise<string[]>((resolve) => {
                         const xhr = new XMLHttpRequest();
                         xhr.open('GET', url, true);
@@ -1801,7 +1802,7 @@ export default class Interpreter extends EventEmitter {
                         };
                         xhr.send();
                       });
-                    }, nestedUrl);
+                    }, nestedUrl)).map(parseSitemapLoc);
 
                     for (const nestedPageUrl of nestedUrls) {
                       if (isUrlAllowedByConfig(nestedPageUrl) && isUrlAllowedByRobots(nestedPageUrl)) {
