@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core';
 import type { Browser } from 'playwright-core';
 import logger from '../logger';
+import { resolveBloodBrowserExecutable } from './bloodBrowser';
 
 /**
  * Configuration for connection retry logic
@@ -55,36 +56,57 @@ async function getBrowserServiceEndpoint(): Promise<string> {
  */
 async function launchLocalBrowser(): Promise<Browser> {
     logger.warn('Attempting to launch local browser');
-    logger.warn('Note: This requires Chromium binaries to be installed (npx playwright install chromium)');
+    logger.warn('Note: This requires Chromium binaries to be installed (npx playwright install chromium) or Blood Browser');
+
+    const explicitBloodPath = process.env.BLOOD_BROWSER_PATH?.trim()
+        ? resolveBloodBrowserExecutable()
+        : undefined;
+    const launchOptions = {
+        headless: true,
+        args: [
+            '--disable-blink-features=AutomationControlled',
+            '--disable-web-security',
+            '--disable-features=IsolateOrigins,site-per-process',
+            '--disable-site-isolation-trials',
+            '--disable-extensions',
+            '--no-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-gpu',
+            '--force-color-profile=srgb',
+            '--force-device-scale-factor=2',
+            '--ignore-certificate-errors',
+            '--mute-audio'
+        ],
+        ...(explicitBloodPath ? { executablePath: explicitBloodPath } : {}),
+    };
 
     try {
-        const browser = await chromium.launch({
-            headless: true,
-            args: [
-                '--disable-blink-features=AutomationControlled',
-                '--disable-web-security',
-                '--disable-features=IsolateOrigins,site-per-process',
-                '--disable-site-isolation-trials',
-                '--disable-extensions',
-                '--no-sandbox',
-                '--disable-dev-shm-usage',
-                '--disable-gpu',
-                '--force-color-profile=srgb',
-                '--force-device-scale-factor=2',
-                '--ignore-certificate-errors',
-                '--mute-audio'
-            ],
-        });
+        const browser = await chromium.launch(launchOptions);
 
         logger.info('Successfully launched local browser');
         return browser;
     } catch (error: any) {
+        if (!explicitBloodPath) {
+            const fallbackBloodPath = resolveBloodBrowserExecutable();
+            if (fallbackBloodPath) {
+                try {
+                    logger.info(`Falling back to Blood Browser at ${fallbackBloodPath}`);
+                    return await chromium.launch({
+                        ...launchOptions,
+                        executablePath: fallbackBloodPath,
+                    });
+                } catch (fallbackError: any) {
+                    logger.error(`Failed to launch Blood Browser fallback: ${fallbackError.message}`);
+                }
+            }
+        }
         logger.error(`Failed to launch local browser: ${error.message}`);
         throw new Error(
             `Could not launch local browser. ` +
             `Please either:\n` +
             `  1. Start the browser service: docker-compose up browser\n` +
-            `  2. Install Chromium binaries: npx playwright@1.57.0 install chromium`
+            `  2. Install Chromium binaries: npx playwright@1.57.0 install chromium\n` +
+            `  3. Set BLOOD_BROWSER_PATH or install blood-browser on PATH`
         );
     }
 }

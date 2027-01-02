@@ -38,8 +38,10 @@ async function start(): Promise<void> {
     console.log(`Health check port: ${BROWSER_HEALTH_PORT}`);
 
     try {
+        const bloodBrowserPath = process.env.BLOOD_BROWSER_PATH?.trim();
         browserServer = await chromium.launchServer({
             headless: true,
+            ...(bloodBrowserPath ? { executablePath: bloodBrowserPath } : {}),
             args: [
                 '--disable-blink-features=AutomationControlled',
                 '--disable-web-security',
