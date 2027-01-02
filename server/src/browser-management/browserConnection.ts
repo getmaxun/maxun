@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import type { Browser } from 'playwright-core';
 import logger from '../logger';
-import { resolveBloodBrowserExecutable } from './bloodBrowser';
+import { isExecutableFile, resolveBloodBrowserExecutable } from './bloodBrowser';
 
 /**
  * Configuration for connection retry logic
@@ -58,9 +58,11 @@ async function launchLocalBrowser(): Promise<Browser> {
     logger.warn('Attempting to launch local browser');
     logger.warn('Note: This requires Chromium binaries to be installed (npx playwright install chromium) or Blood Browser');
 
-    const explicitBloodPath = process.env.BLOOD_BROWSER_PATH?.trim()
-        ? resolveBloodBrowserExecutable()
-        : undefined;
+    const configuredBloodPath = process.env.BLOOD_BROWSER_PATH?.trim();
+    if (configuredBloodPath && !isExecutableFile(configuredBloodPath)) {
+        throw new Error(`BLOOD_BROWSER_PATH (${configuredBloodPath}) is not an executable file`);
+    }
+    const explicitBloodPath = configuredBloodPath || undefined;
     const launchOptions = {
         headless: true,
         args: [

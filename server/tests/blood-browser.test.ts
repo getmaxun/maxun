@@ -42,6 +42,7 @@ test('browserConnection and browser server wire Blood Browser fallback', () => {
     new URL('../src/browser-management/browserConnection.ts', import.meta.url),
     'utf8',
   );
+  assert.match(connectionSource, /isExecutableFile/);
   assert.match(connectionSource, /resolveBloodBrowserExecutable/);
   assert.match(connectionSource, /BLOOD_BROWSER_PATH/);
 
