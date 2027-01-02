@@ -24,7 +24,7 @@ import { Data } from "./RunsTable";
 import { TabPanel, TabContext } from "@mui/lab";
 import {
   ExpandMore, Image, Code, Description, Subject, InfoOutlined, TextFields, ViewList, TravelExplore, Search,
-  Psychology, Storage, ContentCopy, Check, ChevronLeft, ChevronRight, Download
+  Psychology, Storage, ContentCopy, Check, ChevronLeft, ChevronRight, Download, DataObject
 } from '@mui/icons-material';
 import LinkIcon from '@mui/icons-material/Link';
 import { useEffect, useState, useRef, useCallback } from "react";
@@ -135,6 +135,65 @@ const AccordionHeader: React.FC<{
     {actions && actions.length > 0 && <DownloadMenuButton actions={actions} />}
   </Box>
 );
+
+/** Saves a value of the "json" format as a .json file. */
+const downloadJsonValue = (value: unknown, filename: string) => {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 100);
+};
+
+/** The "json" format of a page: the extracted object, or null with a warning. */
+const JsonResultAccordion: React.FC<{
+  value: unknown;
+  warning?: string | null;
+  filename: string;
+  darkMode: boolean;
+  defaultExpanded?: boolean;
+}> = ({ value, warning, filename, darkMode, defaultExpanded }) => {
+  const hasValue = value !== null && value !== undefined;
+  const text = hasValue ? JSON.stringify(value, null, 2) : '';
+  return (
+    <Accordion defaultExpanded={defaultExpanded} sx={{ width: '100%', m: 0, boxSizing: 'border-box' }}>
+      <AccordionSummary expandIcon={<ExpandMore />}>
+        <AccordionHeader
+          icon={<DataObject sx={{ mr: 1 }} />}
+          title="JSON"
+          actions={hasValue ? [{ label: 'Download JSON', onClick: () => downloadJsonValue(value, filename) }] : undefined}
+        />
+      </AccordionSummary>
+      <AccordionDetails>
+        {warning && (
+          <Typography sx={{ fontSize: 13, color: 'warning.main', mb: hasValue ? 1 : 0 }}>
+            {warning}
+          </Typography>
+        )}
+        {hasValue ? (
+          <Box sx={{ position: 'relative' }}>
+            <Paper sx={{ p: 2, pr: '64px', maxHeight: '500px', overflow: 'auto', backgroundColor: darkMode ? '#1e1e1e' : '#f5f5f5' }}>
+              <Typography component="pre" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'monospace', fontSize: '14px', lineHeight: 1.6, m: 0, color: 'inherit' }}>
+                {text}
+              </Typography>
+            </Paper>
+            <CopyButton content={text} darkMode={darkMode} />
+          </Box>
+        ) : !warning ? (
+          <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>No data was extracted.</Typography>
+        ) : null}
+      </AccordionDetails>
+    </Accordion>
+  );
+};
+
+/** File name for a crawl / search row's download. */
+const rowFilename = (url: string, fallback: string): string =>
+  url ? url.replace(/^https?:\/\//, '').replace(/\//g, '_').replace(/[^a-zA-Z0-9_.-]/g, '_') : fallback;
 
 const ScreenshotTabs: React.FC<ScreenshotTabsProps> = ({ screenshotVisible, screenshotFullpage, binaryOutput, darkMode }) => {
   const [activeTab, setActiveTab] = React.useState(0);
@@ -330,6 +389,8 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
   const [textContent, setTextContent] = useState<string>('');
   const [linksContent, setLinksContent] = useState<string[]>([]);
   const [summaryContent, setSummaryContent] = useState<string>('');
+  /** The "json" format of a scrape run: undefined when not requested. */
+  const [jsonResult, setJsonResult] = useState<{ value: any; warning?: string } | undefined>(undefined);
   const [smartQueryResult, setSmartQueryResult] = useState<string>('');
 
   const [schemaData, setSchemaData] = useState<any[]>([]);
@@ -425,6 +486,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
     setTextContent('');
     setLinksContent([]);
     setSummaryContent('');
+    setJsonResult(undefined);
 
     if (!row.serializableOutput) return;
 
@@ -471,6 +533,14 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
         if (summaryData?.content) {
           setSummaryContent(summaryData.content);
         }
+      }
+
+      if (output?.json && Array.isArray(output.json) && output.json.length > 0) {
+        const jsonData = output.json[0] || {};
+        setJsonResult({
+          value: jsonData.content ?? null,
+          warning: typeof jsonData.warning === 'string' ? jsonData.warning : undefined,
+        });
       }
     };
 
@@ -530,7 +600,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
 
     if (!row.serializableOutput) return;
 
-    const modernKeys = ['scrapeSchema', 'scrapeList', 'crawl', 'search', 'markdown', 'html', 'rawHtml', 'textContent', 'text', 'scrapeDoc', 'links', 'summary', 'promptResult'];
+    const modernKeys = ['scrapeSchema', 'scrapeList', 'crawl', 'search', 'markdown', 'html', 'rawHtml', 'textContent', 'text', 'scrapeDoc', 'links', 'summary', 'json', 'promptResult'];
     const hasModernData = modernKeys.some(key => row.serializableOutput[key]);
 
     const hasLegacySchema = row.serializableOutput.scrapeSchema && Array.isArray(row.serializableOutput.scrapeSchema);
@@ -1442,12 +1512,13 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
   const hasTextFormat = textContent && textContent.length > 0;
   const hasLinks = linksContent && linksContent.length > 0;
   const hasSummary = summaryContent && summaryContent.length > 0;
+  const hasJson = jsonResult !== undefined;
   const promptResultData = smartQueryResult || null;
   const hasPromptResult = !!promptResultData;
   const hasCrawlPageScreenshots = crawlData.some(group => Array.isArray(group) && group.some((item: any) => item?.screenshotVisible || item?.screenshotFullpage));
   const hasSearchResultScreenshots = searchData.some((item: any) => item?.screenshotVisible || item?.screenshotFullpage);
   const showCapturedScreenshotSection = hasScreenshots && !hasCrawlPageScreenshots && !hasSearchResultScreenshots;
-  const isExtractRobot = schemaData.length > 0 || listData.length > 0 || legacyData.length > 0 || (!hasMarkdown && !hasHTML && !hasRawHTML && !hasTextFormat && !hasLinks && !hasSummary && crawlData.length === 0 && searchData.length === 0);
+  const isExtractRobot = schemaData.length > 0 || listData.length > 0 || legacyData.length > 0 || (!hasMarkdown && !hasHTML && !hasRawHTML && !hasTextFormat && !hasLinks && !hasSummary && !hasJson && crawlData.length === 0 && searchData.length === 0);
 
   return (
     <Box sx={{ width: '100%' }}>
@@ -1482,7 +1553,7 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
                   </Button>
                 )}
             </>
-          ) : (!hasData && !hasScreenshots && !hasMarkdown && !hasHTML && !hasRawHTML && !hasTextFormat && !hasLinks && !hasPromptResult && !hasSummary ? (
+          ) : (!hasData && !hasScreenshots && !hasMarkdown && !hasHTML && !hasRawHTML && !hasTextFormat && !hasLinks && !hasPromptResult && !hasSummary && !hasJson ? (
             <Box sx={{ p: 2 }}>
               <Typography paragraph>
                 {t('run_content.no_data_found', 'No data found. Need help?')}{" "}
@@ -1655,6 +1726,16 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
                     </Box>
                   </AccordionDetails>
                 </Accordion>
+              )}
+
+              {hasJson && crawlData.length === 0 && searchData.length === 0 && (
+                <JsonResultAccordion
+                  value={jsonResult?.value}
+                  warning={jsonResult?.warning}
+                  filename={`${row.name || 'data'}.json`}
+                  darkMode={darkMode}
+                  defaultExpanded
+                />
               )}
 
               {hasPromptResult && promptResultData && (
@@ -2304,6 +2385,15 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
                           </Accordion>
                         )}
 
+                        {crawlData[0][currentCrawlIndex].json !== undefined && (
+                          <JsonResultAccordion
+                            value={crawlData[0][currentCrawlIndex].json}
+                            warning={crawlData[0][currentCrawlIndex].warning}
+                            filename={`${rowFilename(crawlData[0][currentCrawlIndex]?.metadata?.url || '', `page_${currentCrawlIndex + 1}`)}.json`}
+                            darkMode={darkMode}
+                          />
+                        )}
+
                         {(crawlData[0][currentCrawlIndex].screenshotVisible || crawlData[0][currentCrawlIndex].screenshotFullpage) && (
                           <Accordion>
                             <AccordionSummary expandIcon={<ExpandMore />}>
@@ -2735,6 +2825,15 @@ export const RunContent = ({ row, currentLog, interpretationInProgress, logEndRe
                                   </Box>
                                 </AccordionDetails>
                               </Accordion>
+                            )}
+
+                            {searchData[currentSearchIndex]?.json !== undefined && (
+                              <JsonResultAccordion
+                                value={searchData[currentSearchIndex].json}
+                                warning={searchData[currentSearchIndex].warning}
+                                filename={`${rowFilename(searchData[currentSearchIndex]?.url || searchData[currentSearchIndex]?.metadata?.url || '', `result_${currentSearchIndex + 1}`)}.json`}
+                                darkMode={darkMode}
+                              />
                             )}
 
                             {(searchData[currentSearchIndex].screenshotVisible || searchData[currentSearchIndex].screenshotFullpage) && (

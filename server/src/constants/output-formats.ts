@@ -5,6 +5,7 @@ export const OUTPUT_FORMAT_OPTIONS = [
   'text',
   'links',
   'summary',
+  'json',
   'screenshot-visible',
   'screenshot-fullpage'
 ] as const;
@@ -18,6 +19,7 @@ export const SCRAPE_OUTPUT_FORMAT_OPTIONS: OutputFormats[] = [
   'text',
   'links',
   'summary',
+  'json',
   'screenshot-visible',
   'screenshot-fullpage'
 ];
@@ -29,6 +31,7 @@ export const SEARCH_SCRAPE_OUTPUT_FORMAT_OPTIONS: OutputFormats[] = [
   'text',
   'links',
   'summary',
+  'json',
   'screenshot-visible',
   'screenshot-fullpage'
 ];

@@ -14,7 +14,12 @@ const log = (message: string) => {
   }
 };
 
-const OUTPUT_FORMATS = ['markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage'] as const;
+const OUTPUT_FORMATS = ['markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'json', 'screenshot-visible', 'screenshot-fullpage'] as const;
+
+/** Settings of the "json" format: what to extract from each page. */
+const JSON_OPTIONS = z.object({
+  schema: z.record(z.any()).describe("JSON Schema (top-level object) the extracted data must follow"),
+}).strict();
 type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
 /**
@@ -128,6 +133,8 @@ const formatRun = (run: any): ToolResult => {
   for (const key of ['textData', 'listData', 'crawlData', 'searchData', 'links']) {
     if (isNonEmpty(data[key])) structured[key] = data[key];
   }
+  if (data.json !== undefined) structured.json = data.json;
+  if (typeof data.warning === 'string' && data.warning) structured.warning = data.warning;
   const screenshots = (run?.screenshots || []).filter(Boolean);
   if (screenshots.length) structured.screenshots = screenshots;
 
@@ -222,9 +229,10 @@ class MaxunMCPWorker {
   }
 
   /** Runs a robot. With `wait`, blocks until it finishes and returns its output. */
-  private async executeRobot(robotId: string, options: { formats?: OutputFormat[]; wait?: boolean } = {}) {
+  private async executeRobot(robotId: string, options: { formats?: OutputFormat[]; jsonOptions?: Record<string, any>; wait?: boolean } = {}) {
     const data = await this.post(`/api/sdk/robots/${robotId}/execute`, {
       ...(options.formats ? { formats: options.formats } : {}),
+      ...(options.jsonOptions ? { jsonOptions: options.jsonOptions } : {}),
       ...(options.wait === false ? { wait: false } : {}),
     });
     return data.data;
@@ -254,22 +262,25 @@ class MaxunMCPWorker {
       "Optionally answer questions about the page with smart_queries. Best when you know the exact URL.",
       {
         url: z.string().url().describe("The page to scrape"),
-        formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats (default ["markdown"]). "summary" needs an LLM configured.'),
+        formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats (default ["markdown"]). "summary" and "json" need an LLM configured; "json" also needs json_options.'),
+        json_options: JSON_OPTIONS.optional().describe('Settings of the "json" format: a JSON Schema'),
         smart_queries: z.string().optional().describe("Questions to answer from the page content, e.g. 'What is the price of the Pro plan?'. Needs an LLM configured."),
         robot_name: z.string().optional().describe("Name for the robot that is saved for this scrape. Defaults to one derived from the URL."),
         scrape_options: SCRAPE_OPTIONS.optional().describe("Page options: waits, timeout, include/exclude selectors, headers, cookies, mobile, ad blocking"),
       },
-      async ({ url, formats, smart_queries, robot_name, scrape_options: rawScrapeOptions }) => {
+      async ({ url, formats, json_options, smart_queries, robot_name, scrape_options: rawScrapeOptions }) => {
         try {
           const scrape_options = normalizeToolScrapeOptions(rawScrapeOptions, 'scrape');
           const finalFormats = formats && formats.length ? formats : ['markdown'];
-          const name = robot_name || robotNameFor('Scrape', describeTarget(url), { url, formats: finalFormats, smart_queries, scrape_options });
+          const jsonOptions = finalFormats.includes('json') ? json_options : undefined;
+          const name = robot_name || robotNameFor('Scrape', describeTarget(url), { url, formats: finalFormats, smart_queries, scrape_options, ...(jsonOptions ? { json_options: jsonOptions } : {}) });
           const created = await this.post('/api/sdk/robots', {
             meta: {
               name,
               type: 'scrape',
               url,
               formats: finalFormats,
+              ...(jsonOptions ? { jsonOptions } : {}),
               ...(scrape_options ? { scrapeOptions: scrape_options } : {}),
               ...(smart_queries ? { promptInstructions: smart_queries } : {}),
               ...this.llmConfig,
@@ -302,6 +313,7 @@ class MaxunMCPWorker {
         ignore_query_parameters: z.boolean().optional().describe("Treat URLs that differ only in their query string as the same page (default false)"),
         concurrency: z.number().int().min(1).max(10).optional().describe("Pages processed in parallel, 1-10 (default 3)"),
         formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats per page (default ["markdown"])'),
+        json_options: JSON_OPTIONS.optional().describe('Settings of the "json" format, applied to every page'),
         wait: z.boolean().default(true).describe("Wait for the crawl to finish (default true)"),
         robot_name: z.string().optional().describe("Name for the saved crawl robot"),
         scrape_options: PAGE_SCRAPE_OPTIONS.optional().describe("Options applied to every crawled page: waits, timeout, include/exclude selectors, headers, cookies, ad blocking"),
@@ -325,11 +337,12 @@ class MaxunMCPWorker {
             ...(args.concurrency !== undefined ? { concurrency: args.concurrency } : {}),
           };
           const formats = args.formats && args.formats.length ? args.formats : ['markdown'];
-          const name = args.robot_name || robotNameFor('Crawl', describeTarget(args.url), { url: args.url, crawlConfig: crawlConfigIdentity(crawlConfig), formats });
+          const jsonOptions = formats.includes('json') ? args.json_options : undefined;
+          const name = args.robot_name || robotNameFor('Crawl', describeTarget(args.url), { url: args.url, crawlConfig: crawlConfigIdentity(crawlConfig), formats, ...(jsonOptions ? { json_options: jsonOptions } : {}) });
           const created = await this.post('/api/sdk/crawl', {
             url: args.url,
             name,
-            crawlConfig,
+            crawlConfig: { ...crawlConfig, ...(jsonOptions ? { jsonOptions } : {}) },
             formats,
             ...this.llmConfig,
           });
@@ -350,10 +363,11 @@ class MaxunMCPWorker {
         mode: z.enum(['discover', 'scrape']).optional().describe("'discover' returns result links only; 'scrape' also fetches each page"),
         time_range: z.enum(['day', 'week', 'month', 'year']).optional().describe("Only return results from this period"),
         formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe('Output formats per scraped result in scrape mode (default ["markdown"])'),
+        json_options: JSON_OPTIONS.optional().describe('Settings of the "json" format (scrape mode), applied to every result page'),
         robot_name: z.string().optional().describe("Name for the saved search robot"),
         scrape_options: PAGE_SCRAPE_OPTIONS.optional().describe("In scrape mode, options applied to every result page: waits, timeout, include/exclude selectors, headers, cookies, ad blocking"),
       },
-      async ({ query, limit, mode, time_range, formats, robot_name, scrape_options: rawScrapeOptions }) => {
+      async ({ query, limit, mode, time_range, formats, json_options, robot_name, scrape_options: rawScrapeOptions }) => {
         try {
           // Normalize as the server does when storing, so equivalent options match a stored robot.
           const scrape_options = normalizeToolScrapeOptions(rawScrapeOptions, 'page');
@@ -365,7 +379,8 @@ class MaxunMCPWorker {
             ...(scrape_options && mode === 'scrape' ? { scrapeOptions: scrape_options } : {}),
           };
           const finalFormats = searchConfig.mode === 'scrape' ? (formats && formats.length ? formats : ['markdown']) : (formats || []);
-          const name = robot_name || robotNameFor('Search', query, { searchConfig, formats: finalFormats });
+          const jsonOptions = finalFormats.includes('json') ? json_options : undefined;
+          const name = robot_name || robotNameFor('Search', query, { searchConfig, formats: finalFormats, ...(jsonOptions ? { json_options: jsonOptions } : {}) });
 
           // Search robots are not de-duplicated by the server, so reuse by name here.
           let robotId = await this.findRobotIdByName(name);
@@ -376,7 +391,9 @@ class MaxunMCPWorker {
             const storedAction = (existing?.data?.recording?.workflow || [])
               .flatMap((pair: any) => pair?.what || [])
               .find((action: any) => action?.action === 'search');
-            const conflict = searchReuseConflict(storedAction?.args?.[0], searchConfig);
+            const storedJson = JSON.stringify(existing?.data?.recording_meta?.jsonOptions ?? null);
+            const conflict = searchReuseConflict(storedAction?.args?.[0], searchConfig)
+              || (storedJson !== JSON.stringify(jsonOptions ?? null) ? 'its json_options differ' : null);
             if (conflict) {
               return errorResult('Error searching the web', new Error(
                 `A search robot named "${name}" already exists, but ${conflict}. Use a different robot_name.`));
@@ -385,7 +402,7 @@ class MaxunMCPWorker {
           if (!robotId) {
             const created = await this.post('/api/sdk/search', {
               name,
-              searchConfig,
+              searchConfig: { ...searchConfig, ...(jsonOptions ? { jsonOptions } : {}) },
               formats: finalFormats,
               ...this.llmConfig,
             });
@@ -478,11 +495,12 @@ class MaxunMCPWorker {
       {
         robot_id: z.string().describe("ID of the robot to run"),
         formats: z.array(z.enum(OUTPUT_FORMATS)).optional().describe("Override the output formats for scrape, crawl and search robots"),
+        json_options: JSON_OPTIONS.optional().describe('Settings of the "json" format for this run only (replace the robot\'s)'),
         wait: z.boolean().default(true).describe("Wait for the run to complete (default true)"),
       },
-      async ({ robot_id, formats, wait }) => {
+      async ({ robot_id, formats, json_options, wait }) => {
         try {
-          const run = await this.executeRobot(robot_id, { formats, wait });
+          const run = await this.executeRobot(robot_id, { formats, jsonOptions: json_options, wait });
           if (!wait) {
             return textResult(`Robot run started! Run ID: ${run.runId}\nStatus: ${run.status}\n\nCall maxun_get_run to fetch the result once it finishes.`);
           }

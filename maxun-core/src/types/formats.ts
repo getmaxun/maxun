@@ -5,6 +5,7 @@ export const OUTPUT_FORMAT_OPTIONS = [
   'text',
   'links',
   'summary',
+  'json',
   'screenshot-visible',
   'screenshot-fullpage',
 ] as const;
@@ -22,6 +23,7 @@ export const HEAVY_RENDER_FORMATS: readonly OutputFormat[] = [
   'rawHtml',
   'text',
   'summary',
+  'json',
   'screenshot-visible',
   'screenshot-fullpage',
 ];

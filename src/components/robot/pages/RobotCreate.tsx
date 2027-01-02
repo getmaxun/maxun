@@ -27,6 +27,8 @@ import {
   createCrawlRobot, createSearchRobot, createDocumentExtractRobot, createDocumentParseRobot
 } from "../../../api/storage";
 import { DEFAULT_OUTPUT_FORMATS, DOC_PARSE_FORMAT_OPTIONS, OUTPUT_FORMAT_OPTIONS, OutputFormats } from '../../../constants/outputFormats';
+import { EMPTY_JSON_OPTIONS_FORM, JsonOptionsForm, buildJsonOptions } from '../../../constants/jsonOptions';
+import { JsonOptionsFields } from './JsonOptionsFields';
 import { AgentRobotPanel, AgentCreationState } from './AgentRobotPanel';
 import { ScrapeOptionsFields } from './ScrapeOptionsFields';
 import { buildScrapeOptions, countScrapeOptionsSet, EMPTY_SCRAPE_OPTIONS_FORM, ScrapeOptionsForm } from '../../../constants/scrapeOptions';
@@ -387,6 +389,7 @@ const RobotCreate: React.FC = () => {
   const [scrapePromptInstructions, setScrapePromptInstructions] = useState('');
   const [scrapeCompareRuns, setScrapeCompareRuns] = useState(false);
   const [scrapeOptionsForm, setScrapeOptionsForm] = useState<ScrapeOptionsForm>(EMPTY_SCRAPE_OPTIONS_FORM);
+  const [scrapeJsonForm, setScrapeJsonForm] = useState<JsonOptionsForm>(EMPTY_JSON_OPTIONS_FORM);
   const scrapePromptLlm = useLlmConfig();
 
   const [crawlRobotName, setCrawlRobotName] = useState('');
@@ -406,6 +409,7 @@ const RobotCreate: React.FC = () => {
   const [crawlOutputFormats, setCrawlOutputFormats] = useState<OutputFormats[]>(DEFAULT_OUTPUT_FORMATS);
   const [crawlScrapeOptionsForm, setCrawlScrapeOptionsForm] = useState<ScrapeOptionsForm>(EMPTY_SCRAPE_OPTIONS_FORM);
   const crawlSummaryLlm = useLlmConfig();
+  const [crawlJsonForm, setCrawlJsonForm] = useState<JsonOptionsForm>(EMPTY_JSON_OPTIONS_FORM);
 
   const [searchRobotName, setSearchRobotName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -416,6 +420,7 @@ const RobotCreate: React.FC = () => {
   const [searchOutputFormats, setSearchOutputFormats] = useState<OutputFormats[]>(DEFAULT_OUTPUT_FORMATS);
   const [searchScrapeOptionsForm, setSearchScrapeOptionsForm] = useState<ScrapeOptionsForm>(EMPTY_SCRAPE_OPTIONS_FORM);
   const searchSummaryLlm = useLlmConfig();
+  const [searchJsonForm, setSearchJsonForm] = useState<JsonOptionsForm>(EMPTY_JSON_OPTIONS_FORM);
 
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [documentPrompt, setDocumentPrompt] = useState('');
@@ -721,10 +726,15 @@ const RobotCreate: React.FC = () => {
       notify('error', scrapeOptionsError);
       return;
     }
+    const { options: scrapeJsonOptions, error: scrapeJsonError } = buildJsonOptions(scrapeJsonForm, outputFormats);
+    if (scrapeJsonError) {
+      notify('error', scrapeJsonError);
+      return;
+    }
     setIsLoading(true);
     try {
       const hasPrompt = !!scrapePromptInstructions.trim();
-      const needsLlm = hasPrompt || outputFormats.includes('summary');
+      const needsLlm = hasPrompt || outputFormats.includes('summary') || outputFormats.includes('json');
       const result = await createScrapeRobot(
         normalizedUrl,
         scrapeRobotName,
@@ -735,6 +745,7 @@ const RobotCreate: React.FC = () => {
         needsLlm && scrapePromptLlm.provider !== 'ollama' ? scrapePromptLlm.apiKey || undefined : undefined,
         needsLlm && scrapePromptLlm.provider !== 'anthropic' ? scrapePromptLlm.baseUrl || undefined : undefined,
         scrapeOptions,
+        scrapeJsonOptions,
       );
       if (result && scrapeCompareRuns && result.robot?.recording_meta?.id) {
         await enableMonitoring(result.robot.recording_meta.id, scrapeRobotName);
@@ -766,9 +777,14 @@ const RobotCreate: React.FC = () => {
       notify('error', 'Please select at least one output format');
       return;
     }
-    const wantsSummary = crawlOutputFormats.includes('summary' as OutputFormats);
+    const wantsSummary = crawlOutputFormats.includes('summary' as OutputFormats) || crawlOutputFormats.includes('json' as OutputFormats);
     if (wantsSummary && crawlSummaryLlm.provider !== 'ollama' && !crawlSummaryLlm.apiKey.trim()) {
-      notify('error', `An API key is required when using ${crawlSummaryLlm.provider === 'anthropic' ? 'Anthropic' : 'an OpenAI-compatible'} provider for summaries`);
+      notify('error', `An API key is required when using ${crawlSummaryLlm.provider === 'anthropic' ? 'Anthropic' : 'an OpenAI-compatible'} provider for summaries and JSON`);
+      return;
+    }
+    const { options: crawlJsonOptions, error: crawlJsonError } = buildJsonOptions(crawlJsonForm, crawlOutputFormats);
+    if (crawlJsonError) {
+      notify('error', crawlJsonError);
       return;
     }
 
@@ -810,7 +826,8 @@ const RobotCreate: React.FC = () => {
         wantsSummary ? crawlSummaryLlm.provider : undefined,
         wantsSummary ? crawlSummaryLlm.model.trim() || undefined : undefined,
         wantsSummary && crawlSummaryLlm.provider !== 'ollama' ? crawlSummaryLlm.apiKey || undefined : undefined,
-        wantsSummary ? crawlSummaryLlm.baseUrl.trim() || undefined : undefined
+        wantsSummary ? crawlSummaryLlm.baseUrl.trim() || undefined : undefined,
+        crawlJsonOptions
       );
       setIsLoading(false);
       if (result) {
@@ -839,9 +856,14 @@ const RobotCreate: React.FC = () => {
       notify('error', 'Please select at least one output format');
       return;
     }
-    const wantsSummary = searchMode === 'scrape' && searchOutputFormats.includes('summary' as OutputFormats);
+    const wantsSummary = searchMode === 'scrape' && (searchOutputFormats.includes('summary' as OutputFormats) || searchOutputFormats.includes('json' as OutputFormats));
     if (wantsSummary && searchSummaryLlm.provider !== 'ollama' && !searchSummaryLlm.apiKey.trim()) {
-      notify('error', `An API key is required when using ${searchSummaryLlm.provider === 'anthropic' ? 'Anthropic' : 'an OpenAI-compatible'} provider for summaries`);
+      notify('error', `An API key is required when using ${searchSummaryLlm.provider === 'anthropic' ? 'Anthropic' : 'an OpenAI-compatible'} provider for summaries and JSON`);
+      return;
+    }
+    const { options: searchJsonOptions, error: searchJsonError } = buildJsonOptions(searchJsonForm, searchMode === 'scrape' ? searchOutputFormats : []);
+    if (searchJsonError) {
+      notify('error', searchJsonError);
       return;
     }
 
@@ -873,7 +895,8 @@ const RobotCreate: React.FC = () => {
         wantsSummary ? searchSummaryLlm.provider : undefined,
         wantsSummary ? searchSummaryLlm.model.trim() || undefined : undefined,
         wantsSummary && searchSummaryLlm.provider !== 'ollama' ? searchSummaryLlm.apiKey || undefined : undefined,
-        wantsSummary ? searchSummaryLlm.baseUrl.trim() || undefined : undefined
+        wantsSummary ? searchSummaryLlm.baseUrl.trim() || undefined : undefined,
+        searchJsonOptions
       );
       setIsLoading(false);
       if (result) {
@@ -976,8 +999,10 @@ const RobotCreate: React.FC = () => {
     />
   );
 
-  const crawlWantsSummary = crawlOutputFormats.includes('summary' as OutputFormats);
-  const searchWantsSummary = searchMode === 'scrape' && searchOutputFormats.includes('summary' as OutputFormats);
+  const crawlWantsJson = crawlOutputFormats.includes('json' as OutputFormats);
+  const searchWantsJson = searchMode === 'scrape' && searchOutputFormats.includes('json' as OutputFormats);
+  const crawlWantsSummary = crawlOutputFormats.includes('summary' as OutputFormats) || crawlWantsJson;
+  const searchWantsSummary = searchMode === 'scrape' && (searchOutputFormats.includes('summary' as OutputFormats) || searchWantsJson);
   const docParseWantsSummary = documentParseFormats.includes('summary' as OutputFormats);
 
   return (
@@ -1141,6 +1166,14 @@ const RobotCreate: React.FC = () => {
                 {scrapeUrlError || (outputFormats.length === 0 ? 'Choose at least one output format.' : '')}
               </HintLine>
 
+              {outputFormats.includes('json' as OutputFormats) && (
+                <JsonOptionsFields
+                  value={scrapeJsonForm}
+                  onChange={setScrapeJsonForm}
+                  description='The LLM in "Model settings" reads the page and returns structured data in a "json" field.'
+                />
+              )}
+
               <Box sx={{ mt: 3 }}>
                 <TextField
                   label="Smart query (optional)"
@@ -1182,7 +1215,7 @@ const RobotCreate: React.FC = () => {
 
               <OptionsSection label="Model settings">
                 <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 2, mb: 2 }}>
-                  Used for Smart Queries and summary output.
+                  Used for Smart Queries, summary and JSON output.
                 </Typography>
                 <LlmSettings config={scrapePromptLlm} anthropicApiKeyHelperText={SUMMARY_API_KEY_HELPER} />
               </OptionsSection>
@@ -1227,8 +1260,12 @@ const RobotCreate: React.FC = () => {
 
               <RobotNameField value={crawlRobotName} onChange={setCrawlRobotName} placeholder="Example: YC Companies Crawler" />
 
+              {crawlWantsJson && (
+                <JsonOptionsFields value={crawlJsonForm} onChange={setCrawlJsonForm} />
+              )}
+
               {crawlWantsSummary && (
-                <OptionsSection label="Summary model settings" defaultOpen>
+                <OptionsSection label={crawlWantsJson ? 'Model settings' : 'Summary model settings'} defaultOpen>
                   <Box sx={{ pt: 1 }}>
                     <LlmSettings config={crawlSummaryLlm} providerLabel="Summary LLM provider" anthropicApiKeyHelperText={SUMMARY_API_KEY_HELPER} />
                   </Box>
@@ -1367,8 +1404,12 @@ const RobotCreate: React.FC = () => {
 
               <RobotNameField value={searchRobotName} onChange={setSearchRobotName} placeholder="Example: AI News Monitor" />
 
+              {searchWantsJson && (
+                <JsonOptionsFields value={searchJsonForm} onChange={setSearchJsonForm} />
+              )}
+
               {searchWantsSummary && (
-                <OptionsSection label="Summary model settings" defaultOpen>
+                <OptionsSection label={searchWantsJson ? 'Model settings' : 'Summary model settings'} defaultOpen>
                   <Box sx={{ pt: 1 }}>
                     <LlmSettings config={searchSummaryLlm} providerLabel="Summary LLM provider" anthropicApiKeyHelperText={SUMMARY_API_KEY_HELPER} />
                   </Box>

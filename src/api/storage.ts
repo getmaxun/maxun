@@ -6,6 +6,7 @@ import { CreateRunResponse, ScheduleRunResponse } from "../pages/MainPage";
 import { apiUrl } from "../apiConfig";
 import { OutputFormats } from "../constants/outputFormats";
 import { PageScrapeOptions, ScrapeOptions } from "../constants/scrapeOptions";
+import { JsonOptions } from "../constants/jsonOptions";
 
 interface CredentialInfo {
   value: string;
@@ -39,7 +40,8 @@ export const createScrapeRobot = async (
   promptLlmModel?: string,
   promptLlmApiKey?: string,
   promptLlmBaseUrl?: string,
-  scrapeOptions?: ScrapeOptions
+  scrapeOptions?: ScrapeOptions,
+  jsonOptions?: JsonOptions
 ): Promise<any> => {
   try {
     const response = await axios.post(
@@ -48,6 +50,7 @@ export const createScrapeRobot = async (
         url,
         name,
         formats,
+        ...(jsonOptions ? { jsonOptions } : {}),
         ...(scrapeOptions ? { scrapeOptions } : {}),
         ...(promptInstructions ? { promptInstructions } : {}),
         ...(promptLlmProvider ? { promptLlmProvider } : {}),
@@ -129,6 +132,8 @@ export const updateRecording = async (id: string, data: {
   promptLlmBaseUrl?: string;
   /** Scrape robots only; null clears the options. */
   scrapeOptions?: ScrapeOptions | null;
+  /** Settings of the "json" format; dropped by the server when formats leave out "json". */
+  jsonOptions?: JsonOptions | null;
 }): Promise<boolean> => {
   try {
     const response = await axios.put(`${apiUrl}/storage/recordings/${id}`, data);
@@ -443,7 +448,8 @@ export const createCrawlRobot = async (
   promptLlmProvider?: 'anthropic' | 'openai' | 'ollama',
   promptLlmModel?: string,
   promptLlmApiKey?: string,
-  promptLlmBaseUrl?: string
+  promptLlmBaseUrl?: string,
+  jsonOptions?: JsonOptions
 ): Promise<any> => {
   try {
     const response = await axios.post(
@@ -453,6 +459,7 @@ export const createCrawlRobot = async (
         name,
         crawlConfig,
         formats,
+        ...(jsonOptions ? { jsonOptions } : {}),
         ...(promptLlmProvider ? { promptLlmProvider } : {}),
         ...(promptLlmModel ? { promptLlmModel } : {}),
         ...(promptLlmApiKey ? { promptLlmApiKey } : {}),
@@ -633,7 +640,8 @@ export const createSearchRobot = async (
   promptLlmProvider?: 'anthropic' | 'openai' | 'ollama',
   promptLlmModel?: string,
   promptLlmApiKey?: string,
-  promptLlmBaseUrl?: string
+  promptLlmBaseUrl?: string,
+  jsonOptions?: JsonOptions
 ): Promise<any> => {
   try {
     const response = await axios.post(
@@ -642,6 +650,7 @@ export const createSearchRobot = async (
         name,
         searchConfig,
         formats: formats || [],
+        ...(jsonOptions ? { jsonOptions } : {}),
         ...(promptLlmProvider ? { promptLlmProvider } : {}),
         ...(promptLlmModel ? { promptLlmModel } : {}),
         ...(promptLlmApiKey ? { promptLlmApiKey } : {}),

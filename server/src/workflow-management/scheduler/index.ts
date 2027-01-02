@@ -1,4 +1,5 @@
 import { v4 as uuid } from "uuid";
+import { effectiveJsonOptions, extractScrapeJson, llmConfigFromRecordingMeta } from '../../utils/json-format';
 import { createRemoteBrowserForRun, destroyRemoteBrowser } from '../../browser-management/controller';
 import logger from '../../logger';
 import { browserPool, io as serverIo } from "../../server";
@@ -394,7 +395,7 @@ async function executeRun(id: string, userId: string) {
           if (text) serializableOutput.text = [{ content: text }];
         }
 
-        if (formats.includes("markdown") || formats.includes("summary")) {
+        if (formats.includes("markdown") || formats.includes("summary") || formats.includes("json")) {
           try {
             const markdownPromise = convertPageToMarkdown(url, currentPage, scrapeOptions);
             const timeoutPromise = new Promise<never>((_, reject) => {
@@ -430,6 +431,28 @@ async function executeRun(id: string, userId: string) {
             }
           } catch (error: any) {
             logger.log('warn', `Summary generation failed for scheduled run ${plainRun.runId}: ${error.message}`);
+          }
+        }
+
+        if (formats.includes("json")) {
+          try {
+            if (!markdown) {
+              markdown = await Promise.race([
+                convertPageToMarkdown(url, currentPage, scrapeOptions),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Markdown timed out`)), SCRAPE_TIMEOUT))
+              ]);
+            }
+          } catch (error: any) {
+            logger.log('warn', `Markdown capture for JSON failed for run ${plainRun.runId}: ${error.message}`);
+          }
+          if (markdown && markdown.trim().length > 0) {
+            // Failures give json null and a warning; the run keeps its other formats.
+            serializableOutput.json = await extractScrapeJson(
+              markdown,
+              effectiveJsonOptions(recording.recording_meta, (plainRun.interpreterSettings as any)?.jsonOptions),
+              llmConfigFromRecordingMeta(recording.recording_meta, safeDecrypt),
+              { url }
+            );
           }
         }
 
@@ -587,6 +610,10 @@ async function executeRun(id: string, userId: string) {
         if (formats.includes('markdown')) webhookPayload.markdown = markdown;
         if (formats.includes('html')) webhookPayload.html = html;
         if (serializableOutput.summary) webhookPayload.summary = serializableOutput.summary[0]?.content || '';
+        if (Array.isArray(serializableOutput.json)) {
+          webhookPayload.json = serializableOutput.json[0]?.content ?? null;
+          if (serializableOutput.json[0]?.warning) webhookPayload.warning = serializableOutput.json[0].warning;
+        }
         if (uploadedBinaryOutput['screenshot-visible']) webhookPayload.screenshot_visible = uploadedBinaryOutput['screenshot-visible'];
         if (uploadedBinaryOutput['screenshot-fullpage']) webhookPayload.screenshot_fullpage = uploadedBinaryOutput['screenshot-fullpage'];
 
@@ -713,6 +740,7 @@ async function executeRun(id: string, userId: string) {
         robotType,
         scrapeOptions: getRobotScrapeOptions(recording),
         outputFormats,
+        jsonOptions: effectiveJsonOptions(recording.recording_meta, undefined),
         categorizedOutput: {
           crawl: categorizedOutput.crawl as Record<string, any>,
           search: categorizedOutput.search as Record<string, any>,

@@ -43,10 +43,14 @@ export function hasRequestedScrapeOutput(
       return typeof entry.content === 'string' && entry.content.trim().length > 0;
     });
 
+  // A json entry counts once the page was read: a failed extraction is
+  // reported as `content: null` with a warning, not as a failed run.
   const producedFormat = formats.some((format) =>
     format.startsWith('screenshot-')
       ? !!binaryOutput && !!binaryOutput[format]
-      : hasEntry(serializableOutput?.[format])
+      : format === 'json'
+        ? Array.isArray(serializableOutput?.json) && serializableOutput!.json.length > 0
+        : hasEntry(serializableOutput?.[format])
   );
   const promptSucceeded = Array.isArray(serializableOutput?.promptResult)
     && serializableOutput!.promptResult.some((entry: any) => entry?.success === true);
